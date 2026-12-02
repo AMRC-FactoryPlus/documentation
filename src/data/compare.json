@@ -1,166 +1,287 @@
 {
   "title": "What changes when your factory runs on Factory+ with ACS",
+  "title_plain": "What changes when your factory runs on Factory+",
   "groups": [
     {
       "name": "Connect",
+      "name_plain": "Connect machines",
       "rows": [
         {
           "label": "Connections",
           "p2p": "Every consumer wired to every machine",
           "acs": "One connection per device to the broker",
-          "acs_detail": "Each device or application connects once to the shared infrastructure, so 13 participants need 13 connections rather than up to 78."
+          "acs_detail": "Each device or application connects once to the shared infrastructure, so 13 participants need 13 connections rather than up to 78.",
+          "plain": {
+            "label": "Connecting machines",
+            "p2p": "Every system wired to every machine",
+            "acs": "Each machine connects once, and every system can use it"
+          }
         },
         {
           "label": "Device protocols",
           "p2p": "Custom integration per system and machine",
           "acs": "Built-in connections plus pluggable drivers",
-          "acs_detail": "The Edge Agent has built-in REST, MTConnect, EtherNet/IP, S7, OPC UA, MQTT, Websocket and UDP connections, and drivers add Modbus, BACnet, ADS and others."
+          "acs_detail": "The Edge Agent has built-in REST, MTConnect, EtherNet/IP, S7, OPC UA, MQTT, Websocket and UDP connections, and drivers add Modbus, BACnet, ADS and others.",
+          "plain": {
+            "label": "Talking to machines",
+            "p2p": "Custom work for each machine and system",
+            "acs": "Many machine types supported already, others added as needed"
+          }
         },
         {
           "label": "Adding a protocol",
           "p2p": "Every consuming system must support it",
           "acs": "Write one driver, agent unchanged",
-          "acs_detail": "A driver only reads and writes addresses over the local fpEdge1 protocol, so it can be written in any language and never touches Sparkplug or identity."
+          "acs_detail": "A driver only reads and writes addresses over the local fpEdge1 protocol, so it can be written in any language and never touches Sparkplug or identity.",
+          "plain": {
+            "label": "A new kind of machine",
+            "p2p": "Every system has to learn to talk to it",
+            "acs": "One small add-on, nothing else changes"
+          }
         },
         {
           "label": "Machine traffic",
           "p2p": "Each system polls each machine",
           "acs": "Read once, published only on change",
-          "acs_detail": "One Edge Agent reads the device and publishes a value only when it changes, and every consumer receives it from the MQTT broker."
+          "acs_detail": "One Edge Agent reads the device and publishes a value only when it changes, and every consumer receives it from the MQTT broker.",
+          "plain": {
+            "label": "Load on machines",
+            "p2p": "Each system keeps asking each machine for data",
+            "acs": "Each machine is read once, and only changes are sent"
+          }
         },
         {
           "label": "Onboarding",
           "p2p": "Tags mapped by hand in each system",
           "acs": "Mapped once to a shared schema, one UI",
-          "acs_detail": "In the Admin UI a device is given a published schema and a connection, so every consumer sees the same named metrics without its own setup."
+          "acs_detail": "In the Admin UI a device is given a published schema and a connection, so every consumer sees the same named metrics without its own setup.",
+          "plain": {
+            "label": "Adding a machine",
+            "p2p": "Its data is set up by hand in every system",
+            "acs": "Set up once, in one place"
+          }
         }
       ]
     },
     {
       "name": "Manage the edge",
+      "name_plain": "Shop floor computers",
       "rows": [
         {
           "label": "Edge management",
           "p2p": "Configured on each box, rebuilt by hand",
           "acs": "Stateless agents, configuration held centrally",
-          "acs_detail": "Edge Agents keep no local state and load their configuration from the Configuration Store at start-up or on reload, so a replaced agent gives the same output."
+          "acs_detail": "Edge Agents keep no local state and load their configuration from the Configuration Store at start-up or on reload, so a replaced agent gives the same output.",
+          "plain": {
+            "label": "Setting them up",
+            "p2p": "Each one set up by hand, and rebuilt by hand",
+            "acs": "Settings kept centrally, so a replacement works the same"
+          }
         },
         {
           "label": "Edge deployments",
           "p2p": "Installed on site by hand",
           "acs": "Deployed from central Git by Flux",
-          "acs_detail": "Edge Sync turns each deployment recorded centrally for its cluster into a Flux HelmRelease and GitRepository, and Flux installs it from the central Git server."
+          "acs_detail": "Edge Sync turns each deployment recorded centrally for its cluster into a Flux HelmRelease and GitRepository, and Flux installs it from the central Git server.",
+          "plain": {
+            "label": "Installing software",
+            "p2p": "Done on site, by hand",
+            "acs": "Rolled out from one central place"
+          }
         },
         {
           "label": "New edge cluster",
           "p2p": "Built and configured by hand",
           "acs": "Provisioned centrally by the Gateway Depot",
-          "acs_detail": "A blank PC booted from the Gateway Depot's USB stick appears in the Admin UI. Once approved it installs Ubuntu, its network, firewall and K3s from the depot, and onboarding it from the same page makes it an edge cluster, with nobody typing on the gateway."
+          "acs_detail": "A blank PC booted from the Gateway Depot's USB stick appears in the Admin UI. Once approved it installs Ubuntu, its network, firewall and K3s from the depot, and onboarding it from the same page makes it an edge cluster, with nobody typing on the gateway.",
+          "plain": {
+            "label": "Adding a new one",
+            "p2p": "Built and set up by hand",
+            "acs": "Boot it from a USB stick, approve it, and it sets itself up"
+          }
         },
         {
           "label": "Monitoring",
           "p2p": "Checked system by system",
           "acs": "Offline edge nodes raise alerts",
-          "acs_detail": "The ACS monitor raises an alert when an edge node is silent for three check intervals, and the Admin UI's Alerts page lists it."
+          "acs_detail": "The ACS monitor raises an alert when an edge node is silent for three check intervals, and the Admin UI's Alerts page lists it.",
+          "plain": {
+            "label": "Knowing when one fails",
+            "p2p": "Checked system by system",
+            "acs": "An alert is raised when one goes quiet"
+          }
         }
       ]
     },
     {
       "name": "Secure",
+      "name_plain": "Keep it secure",
       "rows": [
         {
           "label": "Security",
           "p2p": "Permissions set inside each system",
           "acs": "Central grants, deny by default",
-          "acs_detail": "The Auth service holds every grant and there are no deny grants, so each service refuses anything the caller's grants do not allow."
+          "acs_detail": "The Auth service holds every grant and there are no deny grants, so each service refuses anything the caller's grants do not allow.",
+          "plain": {
+            "label": "Who can do what",
+            "p2p": "Set separately inside each system",
+            "acs": "Set in one place, and nothing is allowed unless granted"
+          }
         },
         {
           "label": "Identity",
           "p2p": "Separate login in each tool",
           "acs": "One identity, Kerberos or OIDC",
-          "acs_detail": "Every person, service and Edge Agent is one principal UUID, and its Kerberos name and Keycloak OIDC token both map to it, so grants apply either way."
+          "acs_detail": "Every person, service and Edge Agent is one principal UUID, and its Kerberos name and Keycloak OIDC token both map to it, so grants apply either way.",
+          "plain": {
+            "label": "Logging in",
+            "p2p": "A separate login for each tool",
+            "acs": "One account, used everywhere"
+          }
         },
         {
           "label": "Edge credentials",
           "p2p": "Shared passwords in config files",
           "acs": "Own key issued, secrets sealed centrally",
-          "acs_detail": "An operator creates each agent's Kerberos key and identity from one manifest, and sealed secrets fill configuration placeholders at runtime instead of being stored in it."
+          "acs_detail": "An operator creates each agent's Kerberos key and identity from one manifest, and sealed secrets fill configuration placeholders at runtime instead of being stored in it.",
+          "plain": {
+            "label": "Passwords on the shop floor",
+            "p2p": "Shared passwords stored in files",
+            "acs": "Each computer gets its own key, and secrets stay encrypted"
+          }
         },
         {
           "label": "Topic access",
           "p2p": "Open, or rules set per server",
           "acs": "Each Edge Agent confined to its own topics",
-          "acs_detail": "One grant on Self lets each Edge Agent publish only on its own Sparkplug address, and the broker builds that limit for each connection."
+          "acs_detail": "One grant on Self lets each Edge Agent publish only on its own Sparkplug address, and the broker builds that limit for each connection.",
+          "plain": {
+            "label": "What each machine can send",
+            "p2p": "Often anything, unless each server is locked down",
+            "acs": "Each machine can only send its own data"
+          }
         },
         {
           "label": "Compromised device",
           "p2p": "Reset credentials on every system",
           "acs": "Delete one KerberosKey, new logins refused",
-          "acs_detail": "Deleting the device's KerberosKey disables its Kerberos principal and removes its identity mapping, and the broker applies the change when it reconnects."
+          "acs_detail": "Deleting the device's KerberosKey disables its Kerberos principal and removes its identity mapping, and the broker applies the change when it reconnects.",
+          "plain": {
+            "label": "A stolen or hacked device",
+            "p2p": "Change passwords on every system",
+            "acs": "Remove one key and it can no longer log in"
+          }
         }
       ]
     },
     {
       "name": "Use the data",
+      "name_plain": "Use the data",
       "rows": [
         {
           "label": "Data models",
           "p2p": "Tag names chosen per machine",
           "acs": "Shared schemas, each with a UUID",
-          "acs_detail": "A device's Sparkplug birth refers to the JSON Schema it follows by UUID, and a breaking change gets a new schema, so devices on the old one see no change."
+          "acs_detail": "A device's Sparkplug birth refers to the JSON Schema it follows by UUID, and a breaking change gets a new schema, so devices on the old one see no change.",
+          "plain": {
+            "label": "Naming data",
+            "p2p": "Every machine names its data differently",
+            "acs": "Shared templates, the same for every machine of a kind"
+          }
         },
         {
           "label": "Plant context",
           "p2p": "Kept in spreadsheets and people's heads",
           "acs": "Devices placed on ISA-95 topics",
-          "acs_detail": "The UNS ingester republishes each placed device's metrics under UNS/v1/Enterprise/Site/Area/Work Center/Work Unit, with unit, type and schema attached."
+          "acs_detail": "The UNS ingester republishes each placed device's metrics under UNS/v1/Enterprise/Site/Area/Work Center/Work Unit, with unit, type and schema attached.",
+          "plain": {
+            "label": "Where things are",
+            "p2p": "Kept in spreadsheets and people's heads",
+            "acs": "Each machine filed under its site, area and line"
+          }
         },
         {
           "label": "History",
           "p2p": "A separate historian per system",
           "acs": "Stored with device UUID and schema",
-          "acs_detail": "Historians store each recorded value with its device UUID, schema and unit, so a device's history can be found by UUID after it moves address."
+          "acs_detail": "Historians store each recorded value with its device UUID, schema and unit, so a device's history can be found by UUID after it moves address.",
+          "plain": {
+            "label": "Past data",
+            "p2p": "A separate store in each system",
+            "acs": "Stored with the machine's ID, so its history follows it"
+          }
         },
         {
           "label": "Application access",
           "p2p": "One integration per machine per app",
           "acs": "One standard API (CESMII i3X)",
-          "acs_detail": "Applications browse equipment, read current values and history, and subscribe to changes through CESMII i3X 1.0, so a client written for i3X works against Factory+."
+          "acs_detail": "Applications browse equipment, read current values and history, and subscribe to changes through CESMII i3X 1.0, so a client written for i3X works against Factory+.",
+          "plain": {
+            "label": "Getting data into apps",
+            "p2p": "Each app wired to each machine",
+            "acs": "One standard way in for every app"
+          }
         }
       ]
     },
     {
       "name": "Scale and own",
+      "name_plain": "Grow and own it",
       "rows": [
         {
           "label": "Scalability",
           "p2p": "New links for every machine and app",
           "acs": "Add edge clusters, one link each",
-          "acs_detail": "Each new device needs one connection to the infrastructure, and sites add edge clusters, for example one per building, from the Admin UI."
+          "acs_detail": "Each new device needs one connection to the infrastructure, and sites add edge clusters, for example one per building, from the Admin UI.",
+          "plain": {
+            "label": "Growing",
+            "p2p": "New links for every machine and app",
+            "acs": "One more connection for each new machine"
+          }
         },
         {
           "label": "Installation",
           "p2p": "Each system installed and wired separately",
           "acs": "Central stack is one Helm chart",
-          "acs_detail": "The central services install with one helm install command onto a Kubernetes cluster, which can be a managed or cloud Kubernetes service."
+          "acs_detail": "The central services install with one helm install command onto a Kubernetes cluster, which can be a managed or cloud Kubernetes service.",
+          "plain": {
+            "label": "Installing it",
+            "p2p": "Each system installed and wired up separately",
+            "acs": "The central system installs in one step"
+          }
         },
         {
           "label": "Replacing a system",
           "p2p": "Rewire everything that touches it",
           "acs": "Clients find services by UUID",
-          "acs_detail": "Clients ask the Directory for a function by its service UUID rather than a hostname, so a site can replace one implementation without changing its clients."
+          "acs_detail": "Clients ask the Directory for a function by its service UUID rather than a hostname, so a site can replace one implementation without changing its clients.",
+          "plain": {
+            "label": "Swapping a system out",
+            "p2p": "Rewire everything that uses it",
+            "acs": "Other systems find the new one by themselves"
+          }
         },
         {
           "label": "Standards",
           "p2p": "Each link uses its own protocol",
           "acs": "MQTT, Sparkplug B, ISA-95, i3X",
-          "acs_detail": "Edge Agents publish Sparkplug B 3.0 over MQTT, devices can be placed in an ISA-95 hierarchy, and ACS serves data through the CESMII i3X API."
+          "acs_detail": "Edge Agents publish Sparkplug B 3.0 over MQTT, devices can be placed in an ISA-95 hierarchy, and ACS serves data through the CESMII i3X API.",
+          "plain": {
+            "label": "Standards",
+            "p2p": "Every link uses its own",
+            "acs": "Built on open industry standards"
+          }
         },
         {
           "label": "Licence",
           "p2p": "Mostly vendor products and licences",
           "acs": "Open source, MIT licence",
-          "acs_detail": "ACS is published on GitHub under the MIT licence, and the framework lets other implementations provide the same functions on any platform."
+          "acs_detail": "ACS is published on GitHub under the MIT licence, and the framework lets other implementations provide the same functions on any platform.",
+          "plain": {
+            "label": "Cost and lock-in",
+            "p2p": "Mostly paid vendor products",
+            "acs": "Open source, free to use and change"
+          }
         }
       ]
     }

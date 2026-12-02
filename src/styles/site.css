@@ -696,8 +696,8 @@ button.fp-node { cursor: pointer; }
 .fp-cmp__cell { padding: 10px 20px; font-size: 14px; line-height: 1.45; color: var(--muted); }
 .fp-cmp__cell--acs { background: var(--accent-tint); color: var(--ink); display: flex; flex-direction: column; gap: 3px; }
 .fp-cmp__cell--acs b { font-weight: 500; }
-.fp-cmp__cell--acs span { font-size: 13px; color: var(--muted); display: none; }
-.fp-cmp.is-detailed .fp-cmp__cell--acs span { display: block; }
+.fp-cmp__detail { font-size: 13px; color: var(--muted); display: none; }
+.fp-home.is-tech .fp-cmp.is-detailed .fp-cmp__detail { display: block; }
 .fp-cmp__toggle {
     font: 500 12px/1 var(--sans); color: var(--muted); padding: 7px 12px; border-radius: 999px;
     border: 1px solid var(--line-strong); background: var(--surface); cursor: pointer; transition: var(--t);
