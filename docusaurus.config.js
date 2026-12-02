@@ -173,10 +173,6 @@ const config = {
                                 label: 'Jon Hall',
                                 href: 'https://www.linkedin.com/in/jon-adam-hall/',
                             },
-                            {
-                                label: 'Ben Morrow',
-                                href: 'mailto:factoryplus@amrc.co.uk',
-                            },
                         ],
                     },
                     {
