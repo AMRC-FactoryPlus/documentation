@@ -1,0 +1,424 @@
+openapi: 3.1.0
+
+info:
+  title: Factory+ Files
+  version: 1.0.0
+  summary: Store and retrieve file content for File objects held in the Configuration Store.
+  description: |
+    The Files service stores the content of files, such as PDFs, CSV
+    exports, CAD models and data snapshots, that Factory+ clients need to
+    keep alongside the rest of their configuration. Each file is a File
+    object (class b8fae5ab-678e-4d35-802f-2dd8ee3b5b02) in the
+    Configuration Store, created by the client before the upload, and the
+    service stores the content under the object's UUID. After a
+    successful upload the service writes an upload record for the file
+    to the Files configuration application
+    (731cb924-71bb-49fa-8cb8-1584bd1ebad3) in the Configuration Store.
+
+    The service UUID is a2a6efc5-9793-4486-9fd9-7caf9e3b5451. All routes
+    apart from /ping and /token are under /v1.
+  license:
+    name: MIT
+    identifier: MIT
+
+servers:
+  - url: /
+
+security:
+  - basic: []
+  - negotiate: []
+  - bearer: []
+
+tags:
+  - name: Files
+    description: Upload, download, list and delete file content.
+  - name: Service
+    description: Routes every Factory+ service provides.
+
+paths:
+  /v1/file:
+    get:
+      tags: [Files]
+      operationId: list_files
+      summary: List the stored files
+      description: |
+        Lists the names of the stored content. Requires the List Storage
+        permission (c9dc7146-3f55-4721-8638-0ab8c7834e72) on the Wildcard
+        target (00000000-0000-0000-0000-000000000000). A grant on any
+        other target does not allow this request.
+
+        Each name is the UUID of a File object whose content is stored.
+        While an upload is in progress the list may also hold a name that
+        is not a UUID, which a client should ignore.
+      responses:
+        "200":
+          description: The stored files.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileList" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    post:
+      tags: [Files]
+      operationId: create_file
+      deprecated: true
+      summary: Withdrawn
+      description: |
+        Withdrawn. This route always answers 410. A client creates the
+        File object in the Configuration Store and then uploads the
+        content with PUT /v1/file/{uuid}.
+      responses:
+        "410":
+          description: The endpoint has been withdrawn.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Message" }
+
+  /v1/file/{uuid}:
+    parameters:
+      - $ref: "#/components/parameters/uuid"
+    get:
+      tags: [Files]
+      operationId: download_file
+      summary: Download a file's content
+      description: |
+        Returns the stored content of the file. Requires the Download
+        permission (3b436260-2100-454b-aea5-8f933a1ed7e5) on the file,
+        through a grant on the file itself, on a class it belongs to, on
+        Mine for a file the caller owns, or on the Wildcard.
+
+        The original file name, size and uploader are not returned here.
+        They are in the file's entry in the Files configuration
+        application in the Configuration Store.
+      responses:
+        "200":
+          description: The file content.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                contentMediaType: application/octet-stream
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: The caller may download the file, but no content is stored for it.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Message" }
+        "410":
+          description: The UUID in the path is not a well-formed UUID.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Message" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+    put:
+      tags: [Files]
+      operationId: upload_file
+      summary: Upload a file's content
+      description: |
+        Stores the request body as the content of the File object named
+        in the path. The object must already exist in the Configuration
+        Store as a member of the File class (directly or through a
+        subclass such as a file type), and must not already have
+        content, because content is written once and never replaced.
+
+        Requires the Upload permission
+        (81ed0b6c-7305-4f51-85c5-5c66bdac7920) on the file, through a
+        grant on the file itself, on a class it belongs to, on Mine for a
+        file the caller owns, or on the Wildcard.
+
+        The request body is the raw file content. Send it as
+        application/octet-stream. A body sent as application/json is
+        decoded as JSON instead of being stored.
+
+        The service checks the request in this order: the UUID, the
+        Upload permission, that the File object exists, the device-uuid
+        header, then whether content is being uploaded or already
+        stored. It writes the content, then the upload record, and the
+        file can be downloaded only once both have succeeded.
+      parameters:
+        - $ref: "#/components/parameters/original_filename"
+        - $ref: "#/components/parameters/device_uuid"
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              contentMediaType: application/octet-stream
+      responses:
+        "201":
+          description: The content was stored and the upload record written.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UploadResult" }
+        "400":
+          description: The device-uuid header is not a well-formed UUID.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Message" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: |
+            No File object with this UUID exists in the Configuration
+            Store, or the device-uuid header names an object that is not
+            a member of the Device class.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Message" }
+        "409":
+          description: Content is already stored for this file. Content cannot be replaced.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Message" }
+        "410":
+          description: The UUID in the path is not a well-formed UUID.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Message" }
+        "413":
+          description: The body is larger than the service accepts. Nothing is stored.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Message" }
+        "500":
+          description: The service could not write the content. Nothing is stored.
+        "503":
+          description: |
+            Another upload to this file is in progress, or the service
+            could not write the upload record to the Configuration
+            Store, or could not check the caller's credentials. Nothing
+            is stored, and the client may retry later.
+
+    delete:
+      tags: [Files]
+      operationId: delete_file
+      summary: Delete a file's content
+      description: |
+        Removes the stored content and the file's upload record. The
+        File object stays in the Configuration Store, and the caller
+        deletes it there afterwards if it wants to.
+
+        Requires the Delete permission
+        (82a2206b-b9d8-4eee-bc0e-63fb8785019e) on the file, through a
+        grant on the file itself, on a class it belongs to, on Mine for a
+        file the caller owns, or on the Wildcard. A grant on a class
+        only covers the file while the File object exists, so a caller
+        deletes the content before the object.
+
+        A file with no content is not an error, so the request answers
+        204 whether or not content was stored and can be repeated
+        safely. An upload already in progress is not stopped.
+      responses:
+        "204":
+          description: The content and the upload record are gone, or never existed.
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410":
+          description: The UUID in the path is not a well-formed UUID.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Message" }
+        "500":
+          description: The service could not remove the content.
+        "503":
+          description: |
+            The content was removed but the upload record could not be
+            removed from the Configuration Store, or the service could
+            not check the caller's credentials. Repeating the request
+            finishes the job.
+
+  /ping:
+    get:
+      tags: [Service]
+      operationId: ping
+      summary: Identify the service
+      responses:
+        "200":
+          description: The service identity.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ping" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+
+  /token:
+    post:
+      tags: [Service]
+      operationId: token
+      summary: Issue a bearer token for this service
+      description: |
+        Returns an opaque bearer token that is valid only on this
+        service, for the principal that authenticated the request.
+      responses:
+        "200":
+          description: A new token.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Token" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+
+components:
+  securitySchemes:
+    basic:
+      type: http
+      scheme: basic
+      description: Kerberos principal name and password, checked against the KDC.
+    negotiate:
+      type: http
+      scheme: negotiate
+      description: Kerberos GSSAPI token.
+    bearer:
+      type: http
+      scheme: bearer
+      description: |
+        A token from POST /token on this service, or an OIDC access token
+        (JWT) carrying the fp_principal_uuid claim where the service
+        accepts them.
+
+  parameters:
+    uuid:
+      name: uuid
+      in: path
+      required: true
+      description: The UUID of the File object.
+      schema:
+        type: string
+        format: uuid
+        pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    original_filename:
+      name: original-filename
+      in: header
+      required: false
+      description: |
+        The name of the file on the client, such as report.pdf. The
+        service records it in the upload record as original_file_name,
+        and does not use it for anything else.
+      schema:
+        type: string
+    device_uuid:
+      name: device-uuid
+      in: header
+      required: false
+      description: |
+        The UUID of the device the file belongs to. When it is given it
+        must name a member of the Device class
+        (18773d6d-a70d-443a-b29a-3f1583195290), and the service records
+        it in the upload record as device_uuid.
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    Unauthenticated:
+      description: The request was not authenticated, or the credentials were wrong.
+    Forbidden:
+      description: The caller does not hold the permission this request needs.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Message" }
+    Unavailable:
+      description: |
+        The service could not check the caller's credentials or
+        permissions, or could not reach the Configuration Store. The
+        client may retry later.
+
+  schemas:
+    Message:
+      type: object
+      description: A short description of the outcome, for people reading logs.
+      properties:
+        message:
+          type: string
+
+    FileList:
+      type: object
+      required: [files]
+      properties:
+        files:
+          type: array
+          items:
+            type: string
+          examples:
+            - ["3f0c7a52-5a8e-4d7b-9c3e-1b2a4d6e8f90"]
+
+    UploadResult:
+      type: object
+      required: [uuid]
+      properties:
+        message:
+          type: string
+          examples: ["File uploaded successfully."]
+        uuid:
+          type: string
+          format: uuid
+          description: The UUID of the File object the content was stored for.
+
+    UploadRecord:
+      type: object
+      description: |
+        The entry the service writes for a file in the Files
+        configuration application (731cb924-71bb-49fa-8cb8-1584bd1ebad3)
+        in the Configuration Store, keyed by the file's UUID. It is not
+        returned by this API. Clients read it from the Configuration
+        Store.
+      required: [file_uuid, date_uploaded, user_who_uploaded, file_size, original_file_name, device_uuid]
+      properties:
+        file_uuid:
+          type: string
+          format: uuid
+          description: The UUID of the File object.
+        date_uploaded:
+          type: string
+          format: date-time
+          description: When the upload finished, as an ISO 8601 date and time in UTC.
+        user_who_uploaded:
+          type: string
+          description: |
+            The identity the uploader authenticated with. This is a
+            Kerberos principal name for a client that used Kerberos, or a
+            principal UUID for a client that used an OIDC bearer token.
+        file_size:
+          type: integer
+          minimum: 0
+          description: The size of the stored content in bytes.
+        original_file_name:
+          type: [string, "null"]
+          description: The value of the original-filename header, or null when the upload had none. The service always writes this field.
+        device_uuid:
+          type: [string, "null"]
+          format: uuid
+          description: The value of the device-uuid header, or null when the upload had none. The service always writes this field.
+
+    Ping:
+      type: object
+      required: [version, service]
+      properties:
+        version:
+          type: string
+          description: The version of this interface specification.
+          examples: ["1.0.0"]
+        service:
+          type: string
+          format: uuid
+          const: a2a6efc5-9793-4486-9fd9-7caf9e3b5451
+        software:
+          type: object
+          description: Optional details of the implementation.
+          properties:
+            vendor: { type: string }
+            application: { type: string }
+            revision: { type: string }
+
+    Token:
+      type: object
+      required: [token, expiry]
+      properties:
+        token:
+          type: string
+          description: The bearer token.
+        expiry:
+          type: integer
+          description: Expiry time in milliseconds since the Unix epoch.

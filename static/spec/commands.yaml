@@ -1,116 +1,250 @@
-openapi: 3.0.0
+openapi: 3.1.0
+
 info:
-  title: Factory+ Commands
-  description: Factory+ Commands
-  version: 1.0.0
+  title: Factory+ Command Escalation
+  version: 1.0.2
+  summary: Send Sparkplug commands to nodes and devices on behalf of authorised clients.
+  description: |
+    The Command Escalation service publishes Sparkplug NCMD and DCMD
+    messages on behalf of clients that hold a grant for the command on
+    the target. The service checks the caller's grants from the Auth
+    service against the Command definition application
+    (60e99f28-67fe-4344-a6ab-b1edb8b8e810) and the Sparkplug address
+    application (8e32801b-f35a-4cbf-a5c3-2af64d3debd7) in the
+    Configuration Store, then publishes the command to the MQTT broker.
+
+    The service UUID is 78ea7071-24ac-4916-8351-aa3e549d8ccd. All routes
+    apart from /ping and /token are under /v1.
+  license:
+    name: MIT
+    identifier: MIT
 
 servers:
-  - url: /v1
+  - url: /
 
 security:
-  - basic: [ ]
-  - gssapi: [ ]
-  - bearer: [ ]
+  - basic: []
+  - negotiate: []
+  - bearer: []
 
-# NOTE: This API is rooted at /v1 on its server. The servers: entry
-# above records this. This means that the URLs passed to the server are
-# actually /v1/config and so on.
+tags:
+  - name: Commands
+    description: Request a Sparkplug command.
+  - name: Service
+    description: Routes every Factory+ service provides.
+
 paths:
-  /address/{group}/{node}:
+  /v1/address/{group}/{node}:
     parameters:
       - $ref: "#/components/parameters/group"
       - $ref: "#/components/parameters/node"
     post:
-      summary: Submit a command escalation request
+      tags: [Commands]
+      operationId: request_node_command
+      summary: Send an NCMD to an Edge Node
+      description: |
+        Publishes an NCMD to spBv1.0/{group}/NCMD/{node} if the caller
+        holds a grant whose permission allows the metric and whose
+        target matches the node's address.
       requestBody:
-        description: Command escalation request
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CommandEscalationRequest"
+        $ref: "#/components/requestBodies/CommandRequest"
       responses:
-        "200":
-          description: Success
-        "403":
-          description: Unauthorized
-        "404":
-          description: Metric does not exist
-        "409":
-          description: Incorrect node type
-        "503":
-          description: The device is offline
-  /address/{group}/{node}/{device}:
+        "200": { $ref: "#/components/responses/Sent" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/TypeUnchecked" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+        default: { $ref: "#/components/responses/OtherError" }
+
+  /v1/address/{group}/{node}/{device}:
     parameters:
       - $ref: "#/components/parameters/group"
       - $ref: "#/components/parameters/node"
       - $ref: "#/components/parameters/device"
     post:
-      summary: Submit a command escalation request
+      tags: [Commands]
+      operationId: request_device_command
+      summary: Send a DCMD to a device
+      description: |
+        Publishes a DCMD to spBv1.0/{group}/DCMD/{node}/{device} if the
+        caller holds a grant whose permission allows the metric and
+        whose target matches the device's address.
       requestBody:
-        description: Command escalation request
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CommandEscalationRequest"
+        $ref: "#/components/requestBodies/CommandRequest"
+      responses:
+        "200": { $ref: "#/components/responses/Sent" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/TypeUnchecked" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+        default: { $ref: "#/components/responses/OtherError" }
+
+  /ping:
+    get:
+      tags: [Service]
+      operationId: ping
+      summary: Identify the service
       responses:
         "200":
-          description: Success
-        "403":
-          description: Unauthorized
-        "404":
-          description: Metric does not exist
-        "409":
-          description: Incorrect node type
-        "503":
-          description: The device is offline
+          description: The service identity.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ping" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+
+  /token:
+    post:
+      tags: [Service]
+      operationId: token
+      summary: Issue a bearer token for this service
+      description: |
+        Returns an opaque bearer token that is valid only on this
+        service, for the principal that authenticated the request.
+      responses:
+        "200":
+          description: A new token.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Token" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+
 components:
   securitySchemes:
     basic:
       type: http
-      description: User/password HTTP Basic auth
-      scheme: Basic
-    gssapi:
+      scheme: basic
+      description: Kerberos principal name and password, checked against the KDC.
+    negotiate:
       type: http
-      description: GSSAPI/Kerberos HTTP auth
-      scheme: Negotiate
+      scheme: negotiate
+      description: Kerberos GSSAPI token.
     bearer:
       type: http
-      description: Token HTTP auth
-      scheme: Bearer
+      scheme: bearer
+      description: |
+        A token from POST /token on this service, or an OIDC access token
+        (JWT) carrying the fp_principal_uuid claim where the service
+        accepts them.
+
   parameters:
     group:
-      description: The Sparkplug Group ID
       name: group
       in: path
       required: true
-      schema: { type: string, format: uuid }
+      description: Sparkplug Group ID of the target.
+      schema: { $ref: "#/components/schemas/SparkplugId" }
     node:
-      description: The Sparkplug Node ID
       name: node
       in: path
       required: true
-      schema: { type: string, format: uuid }
+      description: Sparkplug Edge Node ID of the target.
+      schema: { $ref: "#/components/schemas/SparkplugId" }
     device:
-      description: The Sparkplug Device ID
       name: device
       in: path
       required: true
-      schema: { type: string, format: uuid }
+      description: Sparkplug Device ID of the target.
+      schema: { $ref: "#/components/schemas/SparkplugId" }
+
+  requestBodies:
+    CommandRequest:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/CommandRequest" }
+          examples:
+            rebirth:
+              summary: Ask a device to rebirth
+              value:
+                name: Device Control/Rebirth
+                type: Boolean
+                value: true
+
+  responses:
+    Sent:
+      description: |
+        The request was allowed and the command was handed to the MQTT
+        broker. This does not mean the target is online or acted on it.
+    Unauthenticated:
+      description: The request was not authenticated, or the credentials were wrong.
+    Forbidden:
+      description: |
+        No grant the caller holds allows this metric, with this type, on
+        this address, or the service does not know the caller.
+    TypeUnchecked:
+      description: |
+        The request gave a type, but the command definition that matched
+        it by name has no type, so the service cannot check it.
+    UnsupportedMediaType:
+      description: The request body is not application/json.
+    Unavailable:
+      description: |
+        The service could not read the caller's ACL from Auth, could not
+        check the caller's credentials, or could not publish to the MQTT
+        broker. The client may retry later.
+    OtherError:
+      description: Any other error, for example a body that is not valid JSON.
+
   schemas:
-    CommandEscalationRequest:
-      description: Command escalation request
+    SparkplugId:
+      type: string
+      description: A Sparkplug ID, which cannot contain '/', '+' or '#'.
+      pattern: "^[^/+#]+$"
+
+    SparkplugType:
+      type: string
+      description: A Sparkplug B data type name.
+      examples: [Boolean, Int32, Int64, Float, Double, String]
+
+    CommandRequest:
       type: object
-      required: [ name, value ]
+      required: [name, value]
       properties:
         name:
-          description: The command to execute
           type: string
+          description: The full name of the metric to set.
+          examples: ["Node Control/Rebirth"]
         type:
-          description: The metric type. Must be specified by name, using the names in the Sparkplug spec. If the type is not specified then the type from the ACL entry will be used, or Boolean. Note that if the root principal override is being used then the type must be specified.
-          type: array
-          items: { type: string }
+          $ref: "#/components/schemas/SparkplugType"
+          description: |
+            The Sparkplug type of the metric. When it is left out the
+            service uses the type from the matching command definition,
+            or Boolean if that has none. A root override request must
+            give a type.
         value:
-          description: The metric value. Must be an appropriate type to be converted to the Sparkplug type requested.
-          type: number
+          description: |
+            The value to send, which must be convertible to the metric's
+            Sparkplug type.
+
+    Ping:
+      type: object
+      required: [version, service]
+      properties:
+        version:
+          type: string
+          description: The version of this interface specification.
+          examples: ["1.0.2"]
+        service:
+          type: string
+          format: uuid
+          const: 78ea7071-24ac-4916-8351-aa3e549d8ccd
+        software:
+          type: object
+          description: Optional details of the implementation.
+          properties:
+            vendor: { type: string }
+            application: { type: string }
+            revision: { type: string }
+
+    Token:
+      type: object
+      required: [token, expiry]
+      properties:
+        token:
+          type: string
+          description: The bearer token.
+        expiry:
+          type: integer
+          description: Expiry time in milliseconds since the Unix epoch.

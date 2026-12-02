@@ -1,0 +1,67 @@
+---
+slug: /
+title: About Factory+
+sidebar_label: About Factory+
+description: What the Factory+ framework is, who this site is for and what it does not cover.
+---
+
+import { OpenSourceExample } from "@site/src/components/OpenSourceExample";
+
+export function Card() {
+    return (
+        <div className="flex mb-10">
+            <div
+                className="flex items-center justify-center">
+                <img className="!h-20 w-20 ring ring-brand-50 ring-offset-2 !rounded-full mr-6" src='/img/alex.png' alt=""/>
+                <div className="flex-1 gap-1">
+                    <div className="text-xl font-medium text-brand pb-0!">Alex Godbehere</div>
+                    <div className="text-sm truncate text-brand-80">Technical Fellow for Smart Factories</div>
+                    <a href={'mailto:alex.godbehere@amrc.co.uk'} className="text-sm text-brand-80 truncate">alex.godbehere@amrc.co.uk</a>
+                </div>
+            </div>
+        </div>
+    )
+}
+
+<Card />
+
+Factory+ is an open framework for connecting factory machines and applications and sharing their data.
+
+Manufacturers collect more data from their machines every year, but in most factories each new system is connected to the machines and to the other systems in its own way. Every project therefore starts by solving the same connectivity problems again. Factory+ removes this repeated work. It defines one way to connect machines and applications and describe their data, and it defines how access to that data is controlled. A machine is connected once, to a shared infrastructure, and every authorised application can then find its data and read it in a consistent form.
+
+Factory+ was developed at the [AMRC](https://www.amrc.co.uk/) to help solve manufacturing problems. It started as research into good practice for digital factory architectures and is now used as an operational standard. Because of this, the AMRC, as a research organisation, can spend its effort on using the data it collects rather than on collecting it.
+
+## What the framework defines
+
+Factory+ is a specification. It defines the parts that any compatible system needs to agree on, because that agreement is what lets devices, services and applications from different suppliers work together. The framework covers the following areas:
+
+- the principles behind the design, such as edge-driven communication and report by exception ([Principles](principles.mdx))
+- the functions a Factory+ system provides and how they relate to each other ([Architecture](architecture.mdx))
+- how people, services and devices are identified, authenticated and authorised ([Principals](identity/principals.mdx), [Authentication](identity/authentication.mdx), [Authorisation](identity/authorisation.mdx))
+- the object model, the Sparkplug conventions, the data schemas and the Unified Namespace (UNS) that give every piece of data a consistent meaning ([Object model](data/object-model.mdx), [Sparkplug](data/sparkplug.mdx), [Schemas](data/schemas.mdx), [UNS](data/uns.mdx))
+- the controlled vocabularies for the ISA-95 hierarchy and engineering units ([ISA-95](data/isa95.mdx), [Engineering units](data/engineering-units.mdx))
+- how publishers report alerts and links between objects inside their Sparkplug data ([Alerts and links](data/alerts-and-links.mdx))
+- the Edge Agent that connects machines to Factory+, the protocol its drivers use and how drivers discover devices ([Edge Agent](edge/edge-agent.mdx), [Driver protocol](edge/driver-protocol.mdx), [Device discovery](edge/device-discovery.mdx))
+- the interface of each service, with its well-known UUIDs, permissions and HTTP API, including change notification and the northbound interfaces for reading stored data ([Service specification](services/specification.mdx), [Change notification](services/notify.mdx), [Data Access](services/data-access.mdx), [i3X](services/i3x.mdx))
+- a single list of every well-known UUID ([Well-known UUIDs](reference/well-known-uuids.mdx))
+
+Each normative page uses the RFC 2119 keywords MUST, SHOULD and MAY. A reader building a compatible device, service or application can tell from them what is required and what is recommended.
+
+## Who this site is for
+
+The site is written for four groups of reader:
+
+- engineers and architects who need to understand how a Factory+ system is put together before they adopt it
+- developers who write applications that read Factory+ data or call Factory+ services
+- suppliers and developers who build devices, drivers or services that join a Factory+ system
+- anyone who wants to write a new implementation of one or more Factory+ functions
+
+No background in the framework is assumed. The [Glossary](glossary.mdx) defines the terms used across the site, including the names that older material uses for the same things.
+
+## What this site does not cover
+
+This site documents the framework only. It does not explain how to install, configure or operate any particular implementation. Those details depend on the software chosen and change far more often than the framework does.
+
+The AMRC Connectivity Stack (ACS) is the open-source reference implementation of Factory+. Its installation guides, operating instructions, configuration reference and release notes live with its source code in the ACS repository. The [Implementations](implementations.mdx) page maps each framework function to the ACS component that provides it.
+
+<OpenSourceExample path="docs" title="ACS documentation" />

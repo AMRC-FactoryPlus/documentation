@@ -1,32 +1,25 @@
 import React from 'react';
-import {FontAwesomeIcon} from "@fortawesome/react-fontawesome";
-import Link from "@docusaurus/Link";
-import {faCode} from "@fortawesome/free-solid-svg-icons";
+import {FontAwesomeIcon} from '@fortawesome/react-fontawesome';
+import {faCode} from '@fortawesome/free-solid-svg-icons';
 
-export const OpenAPISpec = ({url, text}) => {
-    return (
-        <div className={'bg-brand-10 p-6 mb-6 flex flex-col sm:flex-row gap-6 sm:items-center justify-between border-solid' +
-            ' border-none'}>
-            <div className="flex flex-col">
-                <div className="md:flex md:items-center md:justify-between min-w-0 flex-1">
-                    <h2 className="text-2xl text-brand sm:truncate sm:text-2xl sm:tracking-tight mb-0">
-                        OpenAPI Specification
-                    </h2>
-                </div>
-                <div className={'text-sm text-brand-80'}>View the full OpenAPI specification for {text}</div>
+/* A banner linking to the raw OpenAPI document. A plain <a> because
+ * the target is a static file, not a route. */
+export const OpenAPISpec = ({url, text}) => (
+    <div className="bg-brand-10 dark:bg-brand-90 p-6 mb-6 flex flex-col sm:flex-row gap-6 sm:items-center justify-between">
+        <div className="flex flex-col">
+            <div className="text-2xl font-semibold text-brand dark:text-white">
+                OpenAPI specification
             </div>
-            <Link className={'hover:no-underline'}
-                  to={url}
-            target={'_blank'}>
-                <div className="">
-                    <div
-                        className="flex whitespace-nowrap items-center justify-center py-2 px-4 ring-1 text-white dark:text-brand bg-brand dark:bg-white hover:bg-opacity-90 dark:hover:bg-brand-3 ring-brand dark:ring-white gap-2"
-                    >
-                        <FontAwesomeIcon icon={faCode}/>
-                        View Specification
-                    </div>
-                </div>
-            </Link>
+            <div className="text-sm text-brand-80 dark:text-brand-20">
+                View the full OpenAPI specification for {text}
+            </div>
         </div>
-    )
-}
+        <a className="hover:no-underline" href={url} target="_blank" rel="noopener noreferrer">
+            <div
+                className="flex whitespace-nowrap items-center justify-center py-2 px-4 ring-1 text-white dark:text-brand bg-brand dark:bg-white hover:bg-opacity-90 dark:hover:bg-brand-3 ring-brand dark:ring-white gap-2">
+                <FontAwesomeIcon icon={faCode}/>
+                View specification
+            </div>
+        </a>
+    </div>
+);

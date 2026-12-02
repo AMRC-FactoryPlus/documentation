@@ -1,0 +1,167 @@
+---
+title: Glossary
+sidebar_label: Glossary
+description: Definitions of Factory+ terms, and the current names for terms that earlier material uses.
+---
+
+Factory+ gives precise meanings to some everyday words, such as identity, class and grant. Each definition below links to the page that specifies the term.
+
+Some parts of the framework have also been renamed over time. The [retired names](#retired-names) table maps each older name to its current term.
+
+## Terms
+
+### Alert
+
+A named condition, such as a lost connection or an invalid configuration, that a publisher raises and clears inside its own Sparkplug birth and data messages. Each alert is a set of metrics that follows the [Alert schema](data/alerts-and-links.mdx). The Directory collects alerts from every device, and a client can list the active ones from it.
+
+### App (application)
+
+An object in the [Configuration Store](services/configuration-store.mdx)'s Application class (`d319bd87-f42b-4b66-be4f-f82ff48b93f0`) that identifies one kind of configuration. The Configuration Store holds at most one configuration entry for each pair of application and object. The application says what the entry means, and the object says what it is about. For example, the Edge Agent configuration application (`aac6f843-cfee-4683-b121-6943bfdf9173`) holds each Edge Agent's configuration. An application MAY have a JSON schema that every entry under it must match.
+
+### Cell gateway
+
+A computer at the edge of the network, beside one or more machines, that runs an Edge Agent. It reads the machines over short local links and publishes their data to Factory+ as Sparkplug messages, by exception. The cell gateway's place in the framework is set out in [Principles](principles.mdx#the-cell-gateway).
+
+### Class
+
+A collection of [objects](data/object-model.mdx), identified by a UUID and stored in the Configuration Store. An object can be a member of any number of classes. A class can be a subclass of other classes, and every member of a subclass is also a member of its superclass. Factory+ uses classes to group devices, principals, permissions and every other kind of object.
+
+### Composite permission
+
+A permission that stands for a set of other permissions. A composite permission is a subclass of the Permission class whose members are the permissions it includes. A [grant](identity/authorisation.mdx) of the composite permission gives every permission in it.
+
+### Dataset
+
+A named selection of device data that a client can find and download through the [Data Access](services/data-access.mdx) service. A dataset is an object in the Dataset class (`c31d3cbd-01cd-4833-8014-c4512aef1e5c`). A configuration entry under one of the structural applications defines which data the dataset contains. It can contain all the data of one device, chosen metrics of a device, a union of other datasets or a time window of another dataset.
+
+### Driver
+
+A program that reads data from one kind of device, such as an OPC UA server or a Modbus device, on behalf of an Edge Agent. A driver connects to an MQTT broker that the Edge Agent provides and exchanges messages with the Edge Agent under the `fpEdge1` topic namespace, following the [driver protocol](edge/driver-protocol.mdx).
+
+### Edge Agent
+
+The software on a cell gateway that connects machines to Factory+. It reads its configuration from the Configuration Store and reads data through its drivers. It publishes the data as Sparkplug under its own identity. Each [Edge Agent](edge/edge-agent.mdx) is a principal in the Edge Agent class (`00da3c0b-f62b-4761-a689-39ad0c33f864`).
+
+### Engineering unit
+
+The unit a metric's numbers measure. It is carried as the free-text `Eng_Unit` string in the metric's definition. The [engineering unit vocabulary](data/engineering-units.mdx) in the Configuration Store says which UNECE unit code each string means. Consumers use it to compare units that devices spell differently.
+
+### Grant
+
+A rule in the Auth service that gives one principal one [permission](identity/authorisation.mdx) on one target. A grant has its own UUID and records a principal, a permission, a target and a plural flag. The principal can be a principal group and the permission can be a composite permission. The target can be a class, which makes the grant a plural grant, or a special target. Because grants only allow, a principal can do only what its grants allow.
+
+### Historian
+
+A component that subscribes to Sparkplug or UNS data and stores it with its schema and instance context for reading back later. The [historian](services/historian.mdx) is a role in the framework, not a service with its own UUID, and the framework does not prescribe how a historian stores data.
+
+### Identity
+
+A name by which an authentication system knows a principal, such as a Kerberos principal name. The Auth service maps each identity to the UUID of exactly one [principal](identity/principals.mdx). Services therefore work with principal UUIDs, whatever method a client used to sign in. Each identity has a kind, and Kerberos is the kind in use.
+
+### Individual
+
+An [object](data/object-model.mdx) that is not a class. Devices, principals and permissions are all individuals. Individuals have rank 0 and are members of the class Individual (`2494ae9b-cd87-4c01-98db-437a303b43e9`).
+
+### Instance_UUID
+
+A metric in a [Sparkplug birth message](data/sparkplug.mdx) that gives the UUID of one particular instance of a schema. The instance can be one device or one set of metrics within it. A device's UUID is the Instance_UUID at the top level of its birth message.
+
+### Link
+
+A typed relationship from one object to another by UUID, such as from a monitor to the device it watches. A link is carried inside a Sparkplug birth as an object that follows the [Link schema](data/alerts-and-links.mdx). The Directory indexes links, and a client can find a link from either end.
+
+### Notify
+
+The standard way for a Factory+ service to tell a client that information it holds has changed. It is also called [change-notify](services/notify.mdx). A client opens a WebSocket to the service at the path `notify/v2` and asks to watch resources it is allowed to read. It then receives the new content whenever one of them changes.
+
+### Object
+
+Anything Factory+ knows about and names by a UUID, such as a device, a principal, a permission, an application or a schema. The Configuration Store registers every object with its class and owner, as the [object model](data/object-model.mdx) describes.
+
+### Permission
+
+A UUID that names something a principal can do, such as reading configuration or issuing a command. Permissions are objects in the Permission class (`8ae784bb-c4b5-4995-9bf6-799b3c7f21ad`) in the Configuration Store. Each service defines its own [permissions](identity/authorisation.mdx) and checks them itself.
+
+### Permission group
+
+A class of permissions. Any subclass of the Permission class is a permission group. A [grant](identity/authorisation.mdx) of a permission group gives every permission in it, because the Auth service expands the group into its members when it computes permissions. Composite permissions and service permission sets are both permission groups. A composite permission collects the permissions that one job needs, and a service permission set collects all the permissions that one service defines.
+
+### Placement
+
+A device's position in the [ISA-95 hierarchy](data/isa95.mdx). It is held as one configuration entry per device in the ISA-95 Placement application (`f9345c57-14e3-4027-b76d-2b0b67eb8fed`). The entry names a node in the ISA-95 vocabulary, and the levels above that node come from the vocabulary. The device's Sparkplug birth carries the placement as its ISA-95 hierarchy. The placement decides whether the device appears in the UNS and under which topic.
+
+### Plural grant
+
+A [grant](identity/authorisation.mdx) whose target is a class instead of a single object. A plural grant applies to every member of the class. Because membership is evaluated when permissions are computed, a device added to the class later is covered by the plural grants on that class without a new grant.
+
+### Principal
+
+Anything that can authenticate to Factory+ and be given permissions, such as a person, a central service, an Edge Agent or an application. A principal is an object in the Principal class (`11614546-b6d7-11ef-aebd-8fbb45451d7c`) in the Configuration Store. It has one or more [identities](identity/principals.mdx).
+
+### Principal type
+
+One of the standard classes that say what kind of account a principal is. The [principal types](identity/principals.mdx#principal-types) are Human user, Central service, Edge service, Edge Agent, Application account and Special account. A deployment SHOULD put every principal in exactly one principal type.
+
+### Principal group
+
+A class of principals. Principal groups are subclasses of the Principal class. A [grant](identity/authorisation.mdx) to a principal group applies to every principal in it.
+
+### Rank
+
+How deeply an [object](data/object-model.mdx) is nested in classes. Individuals are rank 0, classes of individuals are rank 1, classes of rank 1 classes are rank 2, and so on. A class contains only members one rank below it. A subclass has the same rank as its superclass.
+
+### Registration and ownership
+
+Every [object](data/object-model.mdx) in the Configuration Store has a registration entry in the Object Registration application (`cb40bed5-49ad-4443-a7f5-08c75009da8f`). The entry records the object's UUID, rank, primary class and owner, and whether the object is deleted. The owner is the principal responsible for the object. Changing the owner needs the TakeFrom permission on the old owner and the GiveTo permission on the new one. Grants can use the Mine special target to cover the objects a principal owns.
+
+### Schema
+
+A JSON Schema, identified by a UUID, that describes the metrics a device or a part of a device publishes and what each one means. A consumer that knows a [schema](data/schemas.mdx) can read every device that follows it the same way.
+
+### Schema_UUID
+
+A metric in a [Sparkplug birth message](data/sparkplug.mdx) that names the [schema](data/schemas.mdx) that the device, or a set of metrics within it, follows. A consumer reads the Schema_UUID to know what the metrics mean, whatever device produced them.
+
+### Service UUID
+
+The well-known UUID that identifies a kind of service, such as the Directory or the Auth service. A client finds a service by asking the Directory for the URL registered against its service UUID. The [service specification](services/specification.mdx) and the [Architecture](architecture.mdx) page both cover service UUIDs.
+
+### Sparkplug address
+
+The group, node and, for a device, device names that place a [Sparkplug](data/sparkplug.mdx) participant in the MQTT topic tree. A principal's Sparkplug address is held under its UUID in the Sparkplug Address application (`8e32801b-f35a-4cbf-a5c3-2af64d3debd7`) in the Configuration Store.
+
+### Special targets
+
+UUIDs that a [grant](identity/authorisation.mdx) can use as its target in place of an ordinary object.
+
+- The Wildcard is the nil UUID, `00000000-0000-0000-0000-000000000000`. It means any target.
+- Self (`5855a1cc-46d8-4b16-84f8-ab3916ecb230`) means the requesting principal.
+- Mine (`724c0316-4cfd-11f0-b355-0b70840faae8`), in a plural grant, means the objects the principal owns.
+
+### Transient metric
+
+A metric marked `is_transient` in its [Sparkplug birth](data/sparkplug.mdx#transient-metrics). Its values are live only and are not recorded by historians. If a metric's configuration sets `Record_To_Historian` to `false`, the publisher marks the metric transient.
+
+### UNS (Unified Namespace)
+
+A set of MQTT topics that carry each device's metrics as readable JSON. The [UNS topics](data/uns.mdx) are built from the device's ISA-95 placement. A topic has the form `UNS/v1/<Enterprise>/<Site>/<Area>/<Work Center>/<Work Unit>/Edge/<device>/<metric>`. The levels stop at the first empty one.
+
+## Retired names
+
+Older Factory+ material, including earlier versions of this site, uses the names in the left column. The right column gives the current term.
+
+| Retired name | Current term | Notes |
+|---|---|---|
+| Manager | None | The Manager was an onboarding and configuration service. It is no longer a framework function, and Edge Agents read their configuration from the Configuration Store. Its former service UUID, `619eecab-742d-4824-8b97-bcae472e5c04`, no longer identifies a framework service. |
+| Data Warehouse | Historian | The framework now defines the historian as a role. Stored data is read through [Data Access](services/data-access.mdx) and [i3X](services/i3x.mdx). |
+| Config Store, ConfigDB, Registry | Configuration Store | The service UUID `af15f175-78a0-4e05-97c0-2a0bb82b9f3b` is unchanged. |
+| Authorisation, Authentication | Auth | The service UUID `cab2642a-f7d9-42e5-8845-8f35affe1fd4` is unchanged. Every service carries out [authentication](identity/authentication.mdx) itself. |
+| Commands | Command Escalation | The service UUID `78ea7071-24ac-4916-8351-aa3e549d8ccd` is unchanged. |
+| Client role (as a class of permissions) | Composite permission | Earlier material uses Client role for the class now called Composite permission. |
+| User group | Principal group | A class of principals that grants are made to. The reference implementation calls these classes roles, and the framework treats every one as a principal group. |
+| Service requirement | Principal group | A class of service accounts that need the same grants. The reference implementation calls it a service role. |
+| User account | Human user | A principal type. |
+| Service account | Central service | A principal type. |
+| Edge cluster account | Edge service | A principal type. |
+| Cell Gateway (as a principal class) | Edge Agent | The principal class `00da3c0b-f62b-4761-a689-39ad0c33f864` is unchanged. The term cell gateway now means the computer that runs an Edge Agent. |
+| Last_Changed | Notify | The `Last_Changed` Sparkplug metrics are change notification version 0. Version 0 is deprecated in favour of [notify/v2](services/notify.mdx). |

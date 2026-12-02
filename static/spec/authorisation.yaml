@@ -1,385 +1,1014 @@
 openapi: 3.1.0
 info:
-  title: Factory+ Authorisation Component
-  description: Factory+ Authorisation Component
-  version: 0.0.1
+  title: Factory+ Auth service
+  version: 2.0.0
+  summary: Grants, ACLs and identities for Factory+ principals.
+  description: |
+    The Auth service stores grants and identities and computes the
+    access control list (ACL) of each principal. It does not enforce
+    permissions itself. Each consuming service fetches the ACL of the
+    principal making a request and makes its own decision.
+
+    The Auth service is identified by the service UUID
+    `cab2642a-f7d9-42e5-8845-8f35affe1fd4`. Clients find its base URL
+    through the Directory, and every path below is relative to that
+    base URL.
+
+    All requests must carry HTTP authentication.
+    A request without valid credentials receives `401`. A request whose
+    credentials cannot be checked, because something the service needs
+    to check them against is not answering, receives `503`.
+
+    A path parameter that should hold a UUID or a Kerberos principal
+    name, but does not, gives `410 Gone` rather than `404`, because no
+    resource can ever exist at that path.
+
+    ## Change-notify
+
+    The service supports the Factory+ change-notify v2 interface over
+    a WebSocket at `notify/v2`. OpenAPI cannot describe it, so the
+    supported subscriptions are listed here. Each is a `WATCH` of the
+    URL given, and each update carries the same status code, body and
+    permission filtering as a `GET` of the matching HTTP endpoint.
+
+    | Notify URL | Matching HTTP endpoint |
+    |---|---|
+    | `v2/principal/` | `GET /v2/principal` |
+    | `v2/identity/{kind}/` | `GET /v2/identity/{kind}` |
+    | `v2/acl/{principal}` | `GET /v2/acl/{principal}` |
+    | `v2/acl/kerberos/{upn}` | `GET /v2/acl/kerberos/{upn}` |
+    | `v2/whoami/acl` | `GET /v2/whoami/acl` |
+
+    Two details differ from the `GET`. A `v2/acl/kerberos/{upn}`
+    subscription for a name that belongs to no principal gets `404`
+    rather than an empty list, and a caller with no Read ACLs grant
+    gets `403` before any `404` for a UUID that is not a principal.
+
+    ## Deprecated routes
+
+    Routes under `/authz` and `/authn` belong to the version 1 API.
+    They are deprecated. The ones that still answer forward to, or
+    behave like, a `/v2` route, and the rest return `410 Gone`. New
+    clients must use `/v2`.
 
 servers:
   - url: /
+    description: The base URL of the Auth service, as found in the Directory.
 
 security:
-  - basic: [ ]
-  - gssapi: [ ]
-  - bearer: [ ]
+  - negotiate: []
+  - basic: []
+  - bearer: []
+
+tags:
+  - name: Service
+    description: Endpoints every Factory+ HTTP service provides.
+  - name: ACLs
+    description: Computed access control lists.
+  - name: Grants
+    description: Create, read, change and delete grants.
+  - name: Principals
+    description: Identities attached to principal UUIDs.
+  - name: Identities
+    description: Look up principals by identity.
+  - name: Self
+    description: Information about the authenticated caller.
+  - name: Deprecated
+    description: Version 1 routes kept for compatibility.
 
 paths:
-  /authn/authenticate:
-    post:
-      summary: Verify that the supplied credentials are valid - handy for verifying passwords.
+
+  /ping:
+    get:
+      tags: [Service]
+      summary: Check the service is running and identify it.
       responses:
         "200":
-          description: The supplied credentials are valid. Helpful for verifying passwords.
+          description: Service identification.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ping" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "503": { $ref: "#/components/responses/AuthUnavailable" }
 
-  /authz/acl:
-    parameters:
-      - name: principal
-        description: Principal to look up ACL entries for.
-        in: query
-        style: form
-        explode: false
-        schema:
-          oneOf:
-            - { $ref: "#/components/schemas/kerberos" }
-      - name: "by-uuid"
-        description: >
-          If this parameter is supplied and true, the
-          principal param is a principal UUID. Otherwise the
-          principal param is a Kerberos principal name.
-        in: query
-        style: form
-        explode: false
-      - name: permission
-        description: Permission group to return ACEs for.
-        in: query
-    get:
-      summary: Fetch ACL for a given principal.
+  /token:
+    post:
+      tags: [Service]
+      summary: Get a bearer token for this service.
       description: >
-        Fetch all permissions for a given principal in a given
-        permission group. The requesting client must have
-        `Read_ACL` permission on the permission group.
+        Issues an opaque bearer token for the authenticated caller.
+        The token is valid only on the service instance that issued
+        it, until the returned expiry time. Clients usually
+        authenticate here with Negotiate and then use the token as
+        `Authorization: Bearer <token>` on later requests.
       responses:
         "200":
-          description: ACL for given principal.
+          description: A new token.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/acl" }
+              schema: { $ref: "#/components/schemas/Token" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "503": { $ref: "#/components/responses/AuthUnavailable" }
 
-  /authz/ace:
+  /v2/acl/{principal}:
+    parameters:
+      - $ref: "#/components/parameters/PrincipalUUID"
     get:
-      summary: Fetch all ACEs.
+      tags: [ACLs]
+      summary: Get the ACL of a principal.
+      description: >
+        Returns the expanded ACL of the principal. Only entries whose
+        permission the caller holds Read ACLs on are returned, so two
+        callers can see different subsets of the same ACL.
       responses:
         "200":
-          description: List of ACEs.
+          description: The ACL, filtered by the caller's Read ACLs grants.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/acl" }
+              schema: { $ref: "#/components/schemas/ACL" }
+        "403":
+          description: The caller holds Read ACLs on no permission at all.
+        "404":
+          description: The UUID is not a member of the Principal class in the ConfigDB.
+        "410": { $ref: "#/components/responses/BadPath" }
+
+  /v2/acl/kerberos/{upn}:
+    parameters:
+      - $ref: "#/components/parameters/UPN"
+    get:
+      tags: [ACLs]
+      summary: Get the ACL of a principal by Kerberos name.
+      description: >
+        As `GET /v2/acl/{principal}`, but the principal is found by
+        its Kerberos identity. An unknown Kerberos name gives an empty
+        list rather than `404`, because the service has not yet
+        checked the caller's permissions at that point.
+      responses:
+        "200":
+          description: >
+            The ACL, filtered by the caller's Read ACLs grants, or an
+            empty list if no principal has this Kerberos identity.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ACL" }
+        "403":
+          description: The caller holds Read ACLs on no permission at all.
+        "404":
+          description: The principal is not a member of the Principal class in the ConfigDB.
+        "410": { $ref: "#/components/responses/BadPath" }
+
+  /v2/grant:
+    get:
+      tags: [Grants]
+      summary: List grants the caller can manage.
+      description: >
+        Returns the UUIDs of the grants the caller holds Manage ACLs
+        on, meaning grants whose permission is a target of one of the
+        caller's Manage ACLs grants. Manage ACLs on the Wildcard
+        covers every grant.
+      responses:
+        "200":
+          description: A list of grant UUIDs.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UUIDList" }
+        "403":
+          description: The caller holds Manage ACLs on nothing.
     post:
-      summary: Add or remove an ACE.
+      tags: [Grants]
+      summary: Create a grant.
+      description: >
+        Creates a grant. The caller needs Manage ACLs on the grant's
+        permission (or on the Wildcard). Creating a grant that already
+        exists, with the same principal, permission, target and
+        plural flag, is not an error and returns the existing grant's
+        UUID.
       requestBody:
-        description: Action to take.
         required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GrantRequest" }
+      responses:
+        "200":
+          description: An identical grant already exists.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GrantUUID" }
+        "201":
+          description: The grant was created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GrantUUID" }
+        "403":
+          description: The caller does not hold Manage ACLs on the grant's permission.
+        "409":
+          description: The grant could not be created because it conflicts with another.
+        "422":
+          description: The request body is not a valid grant.
+
+  /v2/grant/{uuid}:
+    parameters:
+      - name: uuid
+        in: path
+        required: true
+        description: The grant UUID.
+        schema: { $ref: "#/components/schemas/UUID" }
+    get:
+      tags: [Grants]
+      summary: Read a grant.
+      responses:
+        "200":
+          description: The grant.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Grant" }
+        "403":
+          description: The caller does not hold Manage ACLs on the grant's permission.
+        "404":
+          description: No grant has this UUID.
+        "410": { $ref: "#/components/responses/BadPath" }
+    put:
+      tags: [Grants]
+      summary: Replace a grant.
+      description: >
+        Replaces the principal, permission, target and plural flag of
+        an existing grant, keeping its UUID. The caller needs Manage
+        ACLs on both the existing permission and the new one.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GrantRequest" }
+      responses:
+        "204":
+          description: The grant was replaced.
+        "403":
+          description: >
+            The caller does not hold Manage ACLs on the existing
+            permission or on the new one.
+        "404":
+          description: No grant has this UUID.
+        "410": { $ref: "#/components/responses/BadPath" }
+        "422":
+          description: The request body is not a valid grant.
+    delete:
+      tags: [Grants]
+      summary: Delete a grant.
+      description: The caller needs Manage ACLs on the grant's permission.
+      responses:
+        "204":
+          description: The grant was deleted.
+        "403":
+          description: The caller does not hold Manage ACLs on the grant's permission.
+        "404":
+          description: No grant has this UUID.
+        "410": { $ref: "#/components/responses/BadPath" }
+
+  /v2/grant/find:
+    post:
+      tags: [Grants]
+      summary: Search for grants.
+      description: >
+        Returns the UUIDs of grants that match every field given in
+        the request body. Fields left out, or set to null, match
+        anything. Only grants the caller can manage are returned, as
+        for `GET /v2/grant`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GrantQuery" }
+      responses:
+        "200":
+          description: The matching grant UUIDs.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UUIDList" }
+        "403":
+          description: The caller holds Manage ACLs on nothing.
+        "422":
+          description: A field is not a UUID, or `plural` is not a boolean.
+
+  /v2/principal:
+    get:
+      tags: [Principals]
+      summary: List principals that have identities.
+      description: >
+        Returns the UUID of every principal that has at least one
+        identity recorded in the Auth service. This is not the list of
+        principals, which is the membership of the Principal class in
+        the ConfigDB. Needs Read Kerberos mappings.
+      responses:
+        "200":
+          description: A list of principal UUIDs.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UUIDList" }
+        "403": { $ref: "#/components/responses/NoReadIdentity" }
+        "404":
+          description: No identities are recorded.
+
+  /v2/principal/{uuid}:
+    parameters:
+      - $ref: "#/components/parameters/UUIDPath"
+    get:
+      tags: [Principals]
+      summary: Get all identities of a principal.
+      description: Needs Read Kerberos mappings.
+      responses:
+        "200":
+          description: The principal's identities.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Identities" }
+        "403": { $ref: "#/components/responses/NoReadIdentity" }
+        "404":
+          description: The principal has no identities.
+        "410": { $ref: "#/components/responses/BadPath" }
+
+  /v2/principal/{uuid}/groups:
+    parameters:
+      - $ref: "#/components/parameters/UUIDPath"
+    get:
+      tags: [Principals]
+      summary: List the principal groups a principal belongs to.
+      description: >
+        Returns the UUID of every principal group (subclass of the
+        Principal class in the ConfigDB) that contains the principal,
+        directly or through nested groups. These are the groups whose
+        grants apply to the principal. Needs Read Kerberos mappings.
+      responses:
+        "200":
+          description: A list of principal group UUIDs.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UUIDList" }
+        "403": { $ref: "#/components/responses/NoReadIdentity" }
+        "410":
+          description: >
+            The path parameter is not a UUID, or the UUID is not a
+            member of the Principal class.
+
+  /v2/principal/{uuid}/{kind}:
+    parameters:
+      - $ref: "#/components/parameters/UUIDPath"
+      - $ref: "#/components/parameters/Kind"
+    get:
+      tags: [Principals]
+      summary: Get one identity of a principal.
+      description: Needs Read Kerberos mappings.
+      responses:
+        "200":
+          description: The identity name, as a JSON string.
+          content:
+            application/json:
+              schema:
+                type: string
+                examples: ["alice@EXAMPLE.COM"]
+        "403": { $ref: "#/components/responses/NoReadIdentity" }
+        "404":
+          description: The principal has no identity of this kind.
+        "410": { $ref: "#/components/responses/BadPath" }
+    put:
+      tags: [Principals]
+      summary: Set one identity of a principal.
+      description: >
+        Records the identity name for this principal and kind. A
+        principal has at most one name of each kind, and a name
+        belongs to at most one principal. Setting the name the
+        principal already has succeeds and changes nothing. Needs
+        Manage Kerberos mappings on the principal UUID (or on the
+        Wildcard).
+      requestBody:
+        required: true
+        description: The identity name, as a JSON string.
         content:
           application/json:
             schema:
-              allOf:
-                - { $ref: "#/components/schemas/acl" }
-                - type:
-                    - object
-                  required: [ action ]
-                  properties:
-                    action:
-                      description: Action to take.
-                      type: string
-                      enum: [ add, delete ]
+              type: string
+              examples: ["alice@EXAMPLE.COM"]
       responses:
         "204":
-          description: Action successful.
+          description: The identity is recorded.
+        "403":
+          description: The caller does not hold Manage Kerberos mappings on this principal.
+        "404":
+          description: The identity kind is not known.
+        "409":
+          description: >
+            The principal already has a different name of this kind,
+            or the name already belongs to another principal.
+        "410": { $ref: "#/components/responses/BadPath" }
+    delete:
+      tags: [Principals]
+      summary: Remove one identity of a principal.
+      description: Needs Manage Kerberos mappings on the principal UUID (or on the Wildcard).
+      responses:
+        "204":
+          description: The identity was removed.
+        "403":
+          description: The caller does not hold Manage Kerberos mappings on this principal.
+        "404":
+          description: The principal has no identity of this kind.
+        "410": { $ref: "#/components/responses/BadPath" }
+
+  /v2/identity:
+    get:
+      tags: [Identities]
+      summary: List the identity kinds the service supports.
+      description: No permission is needed.
+      responses:
+        "200":
+          description: The identity kinds.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { type: string }
+                examples: [["kerberos"]]
+
+  /v2/identity/{kind}:
+    parameters:
+      - $ref: "#/components/parameters/Kind"
+    get:
+      tags: [Identities]
+      summary: List all identity names of one kind.
+      description: Needs Read Kerberos mappings.
+      responses:
+        "200":
+          description: The identity names.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { type: string }
+        "403": { $ref: "#/components/responses/NoReadIdentity" }
+        "404":
+          description: No identities of this kind are recorded.
+
+  /v2/identity/{kind}/{name}:
+    parameters:
+      - $ref: "#/components/parameters/Kind"
+      - name: name
+        in: path
+        required: true
+        description: >
+          The identity name. For the `kerberos` kind this is a
+          principal name such as `alice@EXAMPLE.COM`.
+        schema: { type: string }
+    get:
+      tags: [Identities]
+      summary: Find the principal that has an identity.
+      description: Needs Read Kerberos mappings.
+      responses:
+        "200":
+          description: The principal UUID, as a JSON string.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UUID" }
+        "403": { $ref: "#/components/responses/NoReadIdentity" }
+        "404":
+          description: No principal has this identity.
+        "410":
+          description: The name is not a valid name for this kind.
+
+  /v2/whoami:
+    get:
+      tags: [Self]
+      summary: Get the caller's own identities.
+      description: No permission is needed.
+      responses:
+        "200":
+          description: The caller's principal UUID and identities.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Identities" }
+        "404":
+          description: The caller's credentials do not map to a principal with identities.
+
+  /v2/whoami/uuid:
+    get:
+      tags: [Self]
+      summary: Get the caller's principal UUID.
+      description: No permission is needed.
+      responses:
+        "200":
+          description: The caller's principal UUID, as a JSON string.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UUID" }
+        "404":
+          description: The caller's credentials do not map to a principal.
+
+  /v2/whoami/acl:
+    get:
+      tags: [Self]
+      summary: Get the caller's own ACL.
+      description: >
+        Returns the caller's whole expanded ACL. No permission is
+        needed, so a client can offer its user only the actions they
+        are allowed to take.
+      responses:
+        "200":
+          description: The caller's principal UUID, root flag and ACL.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OwnACL" }
+
+  /authz/acl:
+    get:
+      tags: [Deprecated]
+      deprecated: true
+      summary: Get the ACL of a principal (version 1).
+      description: >
+        Forwards to `GET /v2/acl/{principal}` or
+        `GET /v2/acl/kerberos/{upn}`. The `permission` parameter must
+        be a UUID but is ignored, so the response holds every entry
+        the caller may read.
+      parameters:
+        - name: principal
+          in: query
+          required: true
+          description: A principal UUID, or a Kerberos principal name.
+          schema: { type: string }
+        - name: by-uuid
+          in: query
+          description: >
+            `true` if `principal` is a UUID. Absent or `false` means
+            `principal` is a Kerberos principal name.
+          schema: { type: boolean }
+        - name: permission
+          in: query
+          required: true
+          description: Any UUID. The value is ignored.
+          schema: { $ref: "#/components/schemas/UUID" }
+      responses:
+        "200":
+          description: As for the `/v2` ACL endpoints.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ACL" }
+        "400":
+          description: The `by-uuid` value is not a recognised boolean.
+        "403":
+          description: As for the `/v2` ACL endpoints.
+        "404":
+          description: As for the `/v2` ACL endpoints.
+        "410":
+          description: The principal or permission parameter is malformed.
+
+  /authz/principal/find:
+    get:
+      tags: [Deprecated]
+      deprecated: true
+      summary: Find a principal by Kerberos name (version 1).
+      description: >
+        Forwards to `GET /v2/identity/kerberos/{name}`, or to
+        `GET /v2/whoami/uuid` when no `kerberos` parameter is given.
+      parameters:
+        - name: kerberos
+          in: query
+          description: A Kerberos principal name.
+          schema: { $ref: "#/components/schemas/Kerberos" }
+      responses:
+        "200":
+          description: The principal UUID, as a JSON string.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UUID" }
+        "403": { $ref: "#/components/responses/NoReadIdentity" }
+        "404":
+          description: No principal has this identity.
+        "410":
+          description: The `kerberos` value is not a valid Kerberos principal name.
+
+  /authz/principal/{uuid}:
+    parameters:
+      - $ref: "#/components/parameters/UUIDPath"
+    get:
+      tags: [Deprecated]
+      deprecated: true
+      summary: Get the Kerberos identity of a principal (version 1).
+      description: >
+        Needs Read Kerberos mappings on the principal UUID (or on the
+        Wildcard), except that callers may always look up their own
+        principal.
+      responses:
+        "200":
+          description: The principal and its Kerberos name.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PrincipalMappingV1" }
+        "403":
+          description: The caller may not read this principal's identity.
+        "404":
+          description: The principal has no Kerberos identity.
+        "410": { $ref: "#/components/responses/BadPath" }
+    delete:
+      tags: [Deprecated]
+      deprecated: true
+      summary: Removed.
+      responses:
+        "410": { $ref: "#/components/responses/Removed" }
 
   /authz/principal:
     get:
-      summary: Fetch all Kerberos principal mappings.
+      tags: [Deprecated]
+      deprecated: true
+      summary: Removed.
       responses:
-        "200":
-          description: List of principal mappings.
-          content:
-            application/json:
-              schema:
-                type:
-                  - array
-                items: { $ref: "#/components/schemas/principal-mapping" }
+        "410": { $ref: "#/components/responses/Removed" }
     post:
-      summary: Add a new principal mapping.
-      requestBody:
-        description: Principal mapping to add.
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/principal-mapping" }
+      tags: [Deprecated]
+      deprecated: true
+      summary: Removed. Use `PUT /v2/principal/{uuid}/{kind}`.
       responses:
-        "204":
-          description: Principal successfully added.
-        "409":
-          description: Principal already exists.
+        "410": { $ref: "#/components/responses/Removed" }
 
-  /authz/principal/find:
-    parameters:
-      - name: kerberos
-        in: query
-        style: form
-        explode: false
-        schema: { $ref: "#/components/schemas/kerberos" }
+  /authz/ace:
     get:
-      summary: Find a principal by Kerberos principal name.
+      tags: [Deprecated]
+      deprecated: true
+      summary: Removed. Use `GET /v2/grant`.
       responses:
-        "200":
-          description: Principal UUID.
-          content:
-            application/json:
-              schema: { type: string, format: uuid }
-        "404":
-          description: Principal not found.
-
-  /authz/principal/{principal}:
-    parameters:
-      - { $ref: "#/components/parameters/principal" }
-    get:
-      summary: Get mapping details for a principal.
+        "410": { $ref: "#/components/responses/Removed" }
+    post:
+      tags: [Deprecated]
+      deprecated: true
+      summary: Removed. Use `POST /v2/grant` and `/v2/grant/{uuid}`.
       responses:
-        "200":
-          description: Principal mapping.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/principal-mapping" }
-        "404":
-          description: Principal not found.
-    delete:
-      summary: Delete a principal mapping.
-      responses:
-        "204":
-          description: Principal mapping deleted.
-        "404":
-          description: Principal mapping not found.
-
-  /authz/group:
-    get:
-      summary: List all groups.
-      responses:
-        "200":
-          description: List of all groups.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/uuid-list" }
-
-  /authz/group/{group}:
-    parameters:
-      - { $ref: "#/components/parameters/group" }
-    get:
-      summary: Fetch members of a group.
-      responses:
-        "200":
-          description: Memebers of group.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/uuid-list" }
-
-  /authz/group/{group}/{member}:
-    parameters:
-      - { $ref: "#/components/parameters/group" }
-      - { $ref: "#/components/parameters/member" }
-    put:
-      summary: Add a member to a group.
-      description: >
-        Adding a member to a non-existent group will create the
-        group.
-      responses:
-        "204":
-          description: Member successfully added.
-    delete:
-      summary: Delete a member from a group.
-      description: >
-        Deleting all members from a group also deletes the
-        group.
-      responses:
-        "204":
-          description: Member successfully deleted.
+        "410": { $ref: "#/components/responses/Removed" }
 
   /authz/effective:
     get:
-      summary: List all Kerberos principal names.
+      tags: [Deprecated]
+      deprecated: true
+      summary: Removed. Use `GET /v2/acl/{principal}`.
       responses:
-        "200":
-          description: List of all Kerberos principal names.
-          content:
-            application/json:
-              schema:
-                type:
-                  - array
-                items: { $ref: "#/components/schemas/kerberos" }
+        "410": { $ref: "#/components/responses/Removed" }
 
   /authz/effective/{principal}:
     parameters:
-      - { $ref: "#/components/parameters/principal" }
-    get:
-      summary: Fetch effective permissions for a principal.
-      responses:
-        "200":
-          description: Effective permissions for a principal.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/acl" }
-
-  /authz/load:
-    post:
-      summary: Load a dump into the database.
-      requestBody:
-        description: Dump to load.
+      - name: principal
+        in: path
         required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/dump-file" }
-      responses:
-        "204":
-          description: Dump successfully loaded.
-        "400":
-          description: Bad dump format.
-
-  /authz/save:
+        schema: { type: string }
     get:
-      summary: Fetch a database dump.
+      tags: [Deprecated]
+      deprecated: true
+      summary: Removed. Use `GET /v2/acl/{principal}`.
+      responses:
+        "410": { $ref: "#/components/responses/Removed" }
+
+  /authz/group:
+    get:
+      tags: [Deprecated]
+      deprecated: true
+      summary: List version 1 groups (migration only).
+      description: >
+        Groups are classes in the ConfigDB. This route reads any
+        version 1 group records left from before migration. Needs
+        Manage group on the Wildcard.
       responses:
         "200":
-          description: Database dump.
+          description: The UUIDs of version 1 groups that still have members.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/dump-file" }
+              schema: { $ref: "#/components/schemas/UUIDList" }
+        "403":
+          description: The caller does not hold Manage group on the Wildcard.
+
+  /authz/group/all:
+    get:
+      tags: [Deprecated]
+      deprecated: true
+      summary: List all version 1 group memberships (migration only).
+      description: Needs Manage group on the Wildcard.
+      responses:
+        "200":
+          description: Every remaining version 1 group membership.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [parent, child]
+                  properties:
+                    parent: { $ref: "#/components/schemas/UUID" }
+                    child: { $ref: "#/components/schemas/UUID" }
+        "403":
+          description: The caller does not hold Manage group on the Wildcard.
+
+  /authz/group/{group}:
+    parameters:
+      - name: group
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/UUID" }
+    get:
+      tags: [Deprecated]
+      deprecated: true
+      summary: List the members of a version 1 group (migration only).
+      description: Needs Manage group on the Wildcard.
+      responses:
+        "410": { $ref: "#/components/responses/BadPath" }
+        "200":
+          description: The member UUIDs.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UUIDList" }
+        "403":
+          description: The caller does not hold Manage group on the Wildcard.
+
+  /authz/group/{group}/{member}:
+    parameters:
+      - name: group
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/UUID" }
+      - name: member
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/UUID" }
+    put:
+      tags: [Deprecated]
+      deprecated: true
+      summary: Removed. Edit class membership in the ConfigDB instead.
+      responses:
+        "410": { $ref: "#/components/responses/Removed" }
+    delete:
+      tags: [Deprecated]
+      deprecated: true
+      summary: Remove a version 1 group membership (migration only).
+      description: Needs Manage group on the Wildcard.
+      responses:
+        "410": { $ref: "#/components/responses/BadPath" }
+        "204":
+          description: The membership is gone.
+        "403":
+          description: The caller does not hold Manage group on the Wildcard.
+
+  /authn/authenticate:
+    post:
+      tags: [Deprecated]
+      deprecated: true
+      summary: Check the caller's credentials (version 1).
+      description: Behaves the same as the `GET` form.
+      responses:
+        "200":
+          description: The credentials are valid.
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+    get:
+      tags: [Deprecated]
+      deprecated: true
+      summary: Check the caller's credentials (version 1).
+      description: >
+        Accepts any HTTP method. Because every request is
+        authenticated before it reaches this route, a response of
+        `200` means the credentials are valid. Use `GET /v2/whoami/uuid`
+        instead.
+      responses:
+        "200":
+          description: The credentials are valid.
+          headers:
+            X-Auth-Principal:
+              description: The authenticated principal name.
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, const: true }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
 
 components:
+
   securitySchemes:
+    negotiate:
+      type: http
+      scheme: negotiate
+      description: >
+        Kerberos authentication through GSSAPI (SPNEGO), as described
+        in RFC 4559.
     basic:
       type: http
-      description: User/password HTTP Basic auth
-      scheme: Basic
-    gssapi:
-      type: http
-      description: GSSAPI/Kerberos HTTP auth
-      scheme: Negotiate
+      scheme: basic
+      description: >
+        A Kerberos principal name and password. The service checks the
+        password against the Kerberos KDC. A name without a realm is
+        taken to be in the service's own realm.
     bearer:
       type: http
-      description: Token HTTP auth
-      scheme: Bearer
+      scheme: bearer
+      description: >
+        Either an opaque token from `POST /token` on this service, or,
+        where the deployment supports it, an OpenID Connect JWT that
+        carries the `fp_principal_uuid` claim.
 
   parameters:
-    group:
-      name: group
-      in: path
-      required: true
-      schema: { type: string, format: uuid }
-    member:
-      name: member
-      in: path
-      required: true
-      schema: { type: string, format: uuid }
-    principal:
+    PrincipalUUID:
       name: principal
       in: path
       required: true
-      schema: { type: string, format: uuid }
+      description: A principal UUID.
+      schema: { $ref: "#/components/schemas/UUID" }
+    UUIDPath:
+      name: uuid
+      in: path
+      required: true
+      description: A principal UUID.
+      schema: { $ref: "#/components/schemas/UUID" }
+    UPN:
+      name: upn
+      in: path
+      required: true
+      description: A Kerberos principal name, URL-encoded.
+      schema: { $ref: "#/components/schemas/Kerberos" }
+    Kind:
+      name: kind
+      in: path
+      required: true
+      description: An identity kind, as listed by `GET /v2/identity`.
+      schema:
+        type: string
+        examples: ["kerberos"]
+
+  responses:
+    Unauthenticated:
+      description: No credentials were given, or they were refused.
+    AuthUnavailable:
+      description: >
+        The service could not check the credentials. The caller should
+        retry later and should not discard its credentials.
+    BadPath:
+      description: >
+        A path parameter is not a valid UUID or Kerberos principal
+        name, so no resource can exist at this path.
+    NoReadIdentity:
+      description: The caller does not hold Read Kerberos mappings.
+    Removed:
+      description: This version 1 route has been removed.
 
   schemas:
-    ace:
-      description: Access control list entry.
-      type:
-        - object
-      required: [ permission, target ]
+    UUID:
+      type: string
+      format: uuid
+      pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+      examples: ["00000000-0000-0000-0000-000000000000"]
+
+    UUIDList:
+      type: array
+      items: { $ref: "#/components/schemas/UUID" }
+
+    Kerberos:
+      type: string
+      description: A Kerberos principal name, including the realm.
+      pattern: "^[a-zA-Z0-9_./-]+@[A-Za-z0-9-.]+$"
+      examples: ["alice@EXAMPLE.COM", "HTTP/auth.example.com@EXAMPLE.COM"]
+
+    Ping:
+      type: object
+      required: [version, service]
+      properties:
+        version:
+          type: string
+          description: The version of the service interface specification this service implements.
+          examples: ["2.0.0"]
+        service:
+          $ref: "#/components/schemas/UUID"
+          description: The service UUID, `cab2642a-f7d9-42e5-8845-8f35affe1fd4` for the Auth service.
+        software:
+          type: object
+          description: Optional information about the implementation.
+          properties:
+            vendor: { type: string }
+            application: { type: string }
+            revision: { type: string }
+
+    Token:
+      type: object
+      required: [token, expiry]
+      properties:
+        token:
+          type: string
+          description: The opaque bearer token.
+        expiry:
+          type: integer
+          description: When the token expires, in milliseconds since the Unix epoch.
+
+    ACLEntry:
+      type: object
+      required: [permission, target]
       properties:
         permission:
-          description: >
-            The permission granted by the ACE.
-          type:
-            - string
-          format: uuid
+          $ref: "#/components/schemas/UUID"
+          description: A permission UUID. Composite permissions have already been expanded.
         target:
+          $ref: "#/components/schemas/UUID"
           description: >
-            The target of the ACE. This is the object the
-            permission is granted on (the object the action
-            is performed on).
-          type:
-            - string
-          format: uuid
+            A target UUID. Plural grants have already been expanded to
+            the members of the target class, and Self has been
+            replaced by the principal's own UUID. The Wildcard (the
+            null UUID) is left as it is, for the consuming service to
+            interpret.
+
+    ACL:
+      type: array
+      items: { $ref: "#/components/schemas/ACLEntry" }
+
+    GrantRequest:
+      type: object
+      required: [principal, permission, target, plural]
+      properties:
         principal:
+          $ref: "#/components/schemas/UUID"
+          description: A principal UUID, or a principal group UUID.
+        permission:
+          $ref: "#/components/schemas/UUID"
+          description: A permission UUID, or a composite permission UUID.
+        target:
+          $ref: "#/components/schemas/UUID"
           description: >
-            The principal of the ACE. This is the object
-            that is granted the permission (the object
-            performing the action).
-          type:
-            - string
-          format: uuid
-        kerberos:
-          $ref: "#/components/schemas/kerberos"
+            The target UUID. With `plural` false this is the target
+            itself. With `plural` true it is a class, and every member
+            of that class is a target.
+        plural:
+          type: boolean
+          description: Whether the target is a class whose members are the targets.
 
-    acl:
-      description: Access control list.
-      type:
-        - array
-      items: { $ref: "#/components/schemas/ace" }
+    Grant:
+      allOf:
+        - type: object
+          required: [uuid]
+          properties:
+            uuid:
+              $ref: "#/components/schemas/UUID"
+              description: The grant UUID.
+        - $ref: "#/components/schemas/GrantRequest"
 
-    kerberos:
-      description: Kerberos principal name.
-      type:
-        - string
-      pattern: "^[a-zA-Z0-9_./-]+@[A-Z0-9-.]+$"
-
-    principal-mapping:
-      description: Principal identifier mapping.
-      type:
-        - object
-      required: [ uuid, kerberos ]
+    GrantUUID:
+      type: object
+      required: [uuid]
       properties:
-        uuid:
-          - type:
-              - string
-            format: uuid
-        kerberos: { $ref: "#/components/schemas/kerberos" }
+        uuid: { $ref: "#/components/schemas/UUID" }
 
-    uuid-list:
-      description: List of UUIDs.
-      type:
-        - array
-      items: { type: string, format: uuid }
-
-    dump-file:
-      description: Authorisation Component JSON dump
-      type:
-        - object
-      required: [ service, version ]
+    GrantQuery:
+      type: object
+      description: Every field is optional. A missing or null field matches anything.
       properties:
-        service:
-          description: Identifies the service this dump is for.
-          const: "cab2642a-f7d9-42e5-8845-8f35affe1fd4"
-        version:
-          description: Dump format version number.
-          const: 1
-        principals:
-          description: Kerberos mappings.
-          type:
-            - array
-          items:
-            type:
-              - object
-            properties:
-              uuid: { type: string, format: uuid }
-              kerberos: { type: string }
-        groups:
-          description: Groups to create.
-          type:
-            - object
-          propertyNames:
-            description: Group UUID.
-            type: string
-            format: uuid
-          additionalProperties:
-            description: List of members to add.
-            type:
-              - array
-            items: { type: string, format: uuid }
-        aces:
-          description: ACL entries to add.
-          type:
-            - array
-          items:
-            type:
-              - object
-            properties:
-              principal: { type: string, format: uuid }
-              permission: { type: string, format: uuid }
-              target: { type: string, format: uuid }
+        principal:
+          oneOf:
+            - $ref: "#/components/schemas/UUID"
+            - type: "null"
+        permission:
+          oneOf:
+            - $ref: "#/components/schemas/UUID"
+            - type: "null"
+        target:
+          oneOf:
+            - $ref: "#/components/schemas/UUID"
+            - type: "null"
+        plural:
+          type: [boolean, "null"]
+
+    Identities:
+      type: object
+      description: >
+        The principal UUID and one key for each identity kind the
+        principal has, holding the identity name.
+      required: [uuid]
+      properties:
+        uuid: { $ref: "#/components/schemas/UUID" }
+        kerberos: { $ref: "#/components/schemas/Kerberos" }
+      additionalProperties:
+        type: string
+      examples:
+        - uuid: "01234567-89ab-4cde-8f01-23456789abcd"
+          kerberos: "alice@EXAMPLE.COM"
+
+    OwnACL:
+      type: object
+      required: [principal, root, acl]
+      properties:
+        principal:
+          oneOf:
+            - $ref: "#/components/schemas/UUID"
+            - type: "null"
+          description: The caller's principal UUID, or null if the credentials map to no principal.
+        root:
+          type: boolean
+          description: >
+            True if the caller is the implementation's root principal,
+            whose access is not limited by its ACL and does not show in
+            it.
+        acl:
+          $ref: "#/components/schemas/ACL"
+
+    PrincipalMappingV1:
+      type: object
+      required: [uuid, kerberos]
+      properties:
+        uuid: { $ref: "#/components/schemas/UUID" }
+        kerberos: { $ref: "#/components/schemas/Kerberos" }

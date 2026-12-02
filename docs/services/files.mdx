@@ -1,0 +1,352 @@
+---
+title: Files
+sidebar_label: Files
+description: The Files service stores file content, such as documents, exports and snapshots, against File objects held in the Configuration Store.
+---
+
+import useBaseUrl from "@docusaurus/useBaseUrl";
+import OpenAPISpecRenderer from "@site/src/components/OpenAPISpecRenderer";
+import { WellKnownUUID } from "@site/src/components/WellKnownUUID";
+import { Permission } from "@site/src/components/PermissionUtils";
+import { OpenSourceExample } from "@site/src/components/OpenSourceExample";
+
+<CentralCluster hilite="files" />
+
+<OpenSourceExample path="acs-files" title="ACS Files service" />
+
+Files is a Factory+ plugin service that stores the content of files.
+
+Typical files are PDF drawings, CSV exports, CAD models and data snapshots taken by an Edge Agent. Factory+ clients often need to keep a file next to the configuration it belongs to, but the [Configuration Store](/docs/services/configuration-store) holds JSON documents and is not suited to large or binary content.
+
+Files does not keep a second catalogue of files. Every file is an ordinary object in the Configuration Store. The object gives the file its UUID, its name and its owner. The classes the object belongs to give the file its type. The Files service holds only the bytes. A client finds a file in the same way as any other Factory+ object, and a site grants access to it in the same way too.
+
+Files is a plugin service. A Factory+ deployment does not need it, but a deployment that offers file storage SHOULD offer it through this interface so that clients work unchanged on any implementation. The service follows the [service specification](/docs/services/specification). Clients find it in the [Directory](/docs/services/directory) under the service UUID `a2a6efc5-9793-4486-9fd9-7caf9e3b5451`.
+
+## The file object model
+
+A file has two halves, and each lives in a different service.
+
+- **The File object** is a Configuration Store object that is a member of the File class. A client creates it before uploading anything. Its UUID is the file's UUID everywhere in Factory+.
+- **The content** is the bytes of the file. The Files service stores them under the File object's UUID.
+
+After a successful upload, the Files service writes an **upload record** for the file. The record is kept in the Files configuration application in the Configuration Store, keyed by the file's UUID. A client learns a file's original name, size and uploader from the upload record, because a download returns only the bytes.
+
+### Classes
+
+The File class and its file types follow the class model of [the object model](/docs/data/object-model).
+
+```mermaid
+flowchart TB
+    FG["File group<br/>(rank 2 class)"]
+    FT["File type<br/>(rank 2 class)"]
+    F["File<br/>(rank 1 class)"]
+    PDF["PDF"]
+    CSV["CSV"]
+    CAD["CAD"]
+    TXT["TXT"]
+    obj["A file<br/>(individual)"]
+    FT -- subclass of --> FG
+    F -- member of --> FG
+    PDF -- member of --> FT
+    CSV -- member of --> FT
+    CAD -- member of --> FT
+    TXT -- member of --> FT
+    PDF -- subclass of --> F
+    CSV -- subclass of --> F
+    CAD -- subclass of --> F
+    TXT -- subclass of --> F
+    obj -- member of --> PDF
+```
+
+- **File** is a rank 1 class. Every file is a member of it, directly or through a subclass. The Files service refuses content for any UUID that is not a member.
+- **File type** is a rank 2 class whose members are the kinds of file. Each file type is itself a rank 1 class and a subclass of File, and a file that is a member of a file type is therefore also a member of File.
+- **File group** is a rank 2 class above File type. File is a member of it, and File type is a subclass of it. File group therefore collects every class of files.
+
+The framework defines four file types: PDF, CSV, CAD and TXT.
+
+An application that stores its own kind of file SHOULD define a class for it, rather than putting its files only in File. The class is a rank 1 class and a subclass of File. It is a member of File type if it is a file format, and a member of File group otherwise. A class of its own lets a site grant [permissions](#permissions) on that kind of file without granting them on every file.
+
+The Files service never reads a file's type. Clients use the type to decide how to open a download. Grants use it to cover a kind of file.
+
+### The upload record
+
+The upload record is a JSON object in the Files configuration application `731cb924-71bb-49fa-8cb8-1584bd1ebad3`, under the file's UUID.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `file_uuid` | string (UUID) | The UUID of the File object. |
+| `date_uploaded` | string (date-time) | When the upload finished, in ISO 8601 form in UTC, for example `2026-11-30T14:05:12.481Z`. |
+| `user_who_uploaded` | string | The identity the uploader [authenticated](/docs/identity/authentication) with. A client that used Kerberos is recorded by its Kerberos principal name. A client that used an OIDC bearer token is recorded by its principal UUID. |
+| `file_size` | integer | The size of the stored content in bytes. |
+| `original_file_name` | string or `null` | The value of the `original-filename` header on the upload, or `null` if there was none. |
+| `device_uuid` | string (UUID) or `null` | The value of the `device-uuid` header on the upload, or `null` if there was none. |
+
+For example:
+
+```json
+{
+    "file_uuid": "3f0c7a52-5a8e-4d7b-9c3e-1b2a4d6e8f90",
+    "date_uploaded": "2026-11-30T14:05:12.481Z",
+    "user_who_uploaded": "operator@EXAMPLE.COM",
+    "file_size": 482113,
+    "original_file_name": "press-7-drawing.pdf",
+    "device_uuid": "b9a7f6d2-1c34-4e8a-9f0b-6d5e4c3b2a19"
+}
+```
+
+Upload records are written by the Files service. Clients MUST NOT write them, because the service treats a record as proof that the content is complete.
+
+A client reads an upload record from the Configuration Store with `GET /v2/app/731cb924-71bb-49fa-8cb8-1584bd1ebad3/object/{file UUID}`. The request needs the Configuration Store's Read config permission on the application. To learn when an upload completes, a client can watch that entry through the Configuration Store's [change-notify](/docs/services/notify) interface instead of polling.
+
+If a file has a File object but no upload record, it has no content yet or its content has been deleted.
+
+## Uploading a file
+
+A file is uploaded in two steps. The client creates the File object first and then sends the content.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant CS as Configuration Store
+    participant F as Files
+    participant A as Auth
+    C->>CS: POST /v2/object {"class": PDF file type}
+    CS-->>C: 201 {"uuid": file UUID}
+    C->>F: PUT /v1/file/{file UUID} (content)
+    F->>A: Read the client's ACL
+    F->>CS: Is the UUID a member of File?
+    F->>F: Store the content
+    F->>CS: Write the upload record
+    F-->>C: 201 {"uuid": file UUID}
+```
+
+1. The client creates the File object in the Configuration Store with `POST /v2/object`, giving the class the file is to have. The class SHOULD be a file type. The request needs the Configuration Store's Create object permission on that class. If the client chooses the UUID itself, it needs Create specific object instead. The Configuration Store records the client as the object's owner. Ownership decides which files a [grant on Mine](#permissions) covers.
+2. The client MAY give the object a name through the General Information application, and MAY add it to further classes.
+3. The client sends the content to the Files service with `PUT /v1/file/{uuid}`.
+4. The Files service stores the content, writes the upload record and answers 201.
+
+A content upload looks like this.
+
+```http
+PUT /v1/file/3f0c7a52-5a8e-4d7b-9c3e-1b2a4d6e8f90 HTTP/1.1
+Host: files.example.com
+Authorization: Negotiate YIIC...
+Content-Type: application/octet-stream
+original-filename: press-7-drawing.pdf
+device-uuid: b9a7f6d2-1c34-4e8a-9f0b-6d5e4c3b2a19
+
+<482113 bytes of PDF>
+```
+
+```http
+HTTP/1.1 201 Created
+Content-Type: application/json
+
+{ "message": "File uploaded successfully.", "uuid": "3f0c7a52-5a8e-4d7b-9c3e-1b2a4d6e8f90" }
+```
+
+### Request
+
+The body is the raw file content. A client SHOULD send it with the content type `application/octet-stream`, whatever kind of file it is. A client MUST NOT send it as `application/json`. A server is allowed to decode JSON bodies before the handler sees them, which would leave the stored content wrong or empty.
+
+Two optional headers carry information into the upload record.
+
+| Header | Meaning |
+|---|---|
+| `original-filename` | The name of the file on the client, such as `press-7-drawing.pdf`. The service stores it as `original_file_name` and uses it for nothing else. |
+| `device-uuid` | The UUID of the device the file belongs to, when it belongs to one. It MUST be a member of the Device class `18773d6d-a70d-443a-b29a-3f1583195290` in the Configuration Store. The service stores it as `device_uuid`. |
+
+The service checks that a `device-uuid` names a device. It does not check that the uploader has any permission on that device. A consumer MUST NOT treat `device_uuid` as proof that the device or its owner supplied the file.
+
+### Content is written once
+
+A file's content cannot be replaced. A second `PUT` to a file that has content fails with 409. To change a file, a client creates a new File object and uploads to that. It can instead [delete](#deleting-a-file) the old content first. Write-once content keeps every file UUID tied to one set of bytes, and a consumer that has recorded a file UUID can rely on getting the same content later.
+
+If two uploads to the same file arrive at once, a server MUST accept at most one of them. A `PUT` that arrives while another upload to the same file is in progress fails with 503. The client MAY retry once the first upload has finished.
+
+### What the service checks
+
+The service checks an upload in this order and stops at the first failure.
+
+| Check | Status on failure |
+|---|---|
+| The UUID in the path is a well-formed UUID. | 410 |
+| The caller holds [Upload](#permissions) on the file. | 403 |
+| The UUID is a member of the File class in the Configuration Store. | 404 |
+| The `device-uuid` header, if present, is a well-formed UUID. | 400 |
+| The `device-uuid` header, if present, names a member of the Device class. | 404 |
+| No other upload to this file is in progress. | 503 |
+| The file has no content yet. | 409 |
+| The body is no larger than the server accepts. | 413 |
+
+A server MAY limit the size of an upload, and SHOULD reject a larger body with 413 without storing any of it. A failure to write the content gives 500, and a failure to write the upload record to the Configuration Store gives 503. In every failure case the service stores nothing, and a retry starts clean.
+
+The response to a successful upload is 201 with a JSON body whose `uuid` is the file's UUID.
+
+### Consistency between content and record
+
+The content and its upload record are written to different places. A server MUST NOT let a client download content before the upload record exists. The recommended order is to write the content to a temporary location, then write the upload record, and only then move the content into place. After a crash, a restarting server SHOULD keep any temporary content whose upload record was written and discard any whose record was not.
+
+## Downloading a file
+
+```http
+GET /v1/file/3f0c7a52-5a8e-4d7b-9c3e-1b2a4d6e8f90 HTTP/1.1
+Host: files.example.com
+Authorization: Negotiate YIIC...
+```
+
+The response is the stored content with the content type `application/octet-stream`. The original file name and a more specific content type are not returned. A client that needs them reads the upload record and the file's classes from the Configuration Store. A server MAY honour HTTP range requests.
+
+| Status | Meaning |
+|---|---|
+| 200 | The body is the file content. |
+| 401 | The request was not authenticated, or the credentials were wrong. |
+| 403 | The caller does not hold Download on the file. |
+| 404 | The caller may download the file, but no content is stored for it. |
+| 410 | The UUID in the path is not a well-formed UUID. |
+| 503 | The service could not check the caller's credentials or permissions. |
+
+Because the permission check comes first, a caller without Download receives 403 whether or not the file exists.
+
+## Listing files
+
+`GET /v1/file` returns the stored files as a JSON object.
+
+```json
+{ "files": ["3f0c7a52-5a8e-4d7b-9c3e-1b2a4d6e8f90", "8d1e4b7a-2f90-4c6d-b3a5-7e9f0a1c2d34"] }
+```
+
+Each entry is the UUID of a File object whose content is stored. While an upload is in progress, a server MAY also list a temporary entry that is not a UUID. A client SHOULD ignore any entry that is not a UUID.
+
+The request needs List Storage on the Wildcard target. It is meant for administration and housekeeping, such as finding content whose File object has gone. A client that wants the files of one kind or one device SHOULD ask the Configuration Store for the members of the file type, or search the upload records, rather than list the whole store.
+
+## Deleting a file
+
+`DELETE /v1/file/{uuid}` removes the stored content and the file's upload record, and answers 204. The File object stays in the Configuration Store. The caller can delete it there afterwards with the Configuration Store's Delete object permission.
+
+A caller deletes the content through Files first and the object second. The order matters for a caller that holds Delete through a class of files. The reason is that a grant on a class covers a file only while the File object is still a member of that class.
+
+| Status | Meaning |
+|---|---|
+| 204 | The content and the upload record are gone. The service also answers 204 when there was no content, so the request is safe to repeat. |
+| 401 | The request was not authenticated, or the credentials were wrong. |
+| 403 | The caller does not hold Delete on the file. |
+| 410 | The UUID in the path is not a well-formed UUID. |
+| 503 | Either the content was removed but the upload record could not be, or the service could not check the caller's credentials. Repeating the request finishes the deletion. |
+
+A file with no content is not an error, because a File object is created before its upload, and the upload may never have happened. A delete does not stop an upload that is already in progress.
+
+## Permissions
+
+Every request is checked against the caller's grants from the [Auth service](/docs/services/auth), following the [authorisation](/docs/identity/authorisation) model. Four permissions belong to the Files permission group.
+
+<Permission name="Upload" uuid="81ed0b6c-7305-4f51-85c5-5c66bdac7920"
+            description="Target: a file. Store the content of the file." />
+
+<Permission name="Download" uuid="3b436260-2100-454b-aea5-8f933a1ed7e5"
+            description="Target: a file. Read the content of the file." />
+
+<Permission name="Delete" uuid="82a2206b-b9d8-4eee-bc0e-63fb8785019e"
+            description="Target: a file. Remove the content of the file and its upload record." />
+
+<Permission name="List Storage" uuid="c9dc7146-3f55-4721-8638-0ab8c7834e72"
+            description="Target: the Wildcard only. List every stored file." />
+
+<Permission type="Permission group" name="Files permission" uuid="09cce2eb-dc82-4a5a-b2ec-bca12f456ab8"
+            description="The group of all four Files permissions. A grant of the group is a grant of every Files permission." />
+
+### Targets
+
+For Upload, Download and Delete, the service looks for the file's own UUID in the caller's ACL, and also accepts the Wildcard. Auth expands plural grants before the service sees them. A caller holds one of these permissions on a file when any of these is true:
+
+- It holds a grant whose target is the file itself.
+- It holds a plural grant whose target is a class the file belongs to, such as a file type. For example, a plural grant of Download on the PDF file type lets the caller download every PDF.
+- It holds a plural grant whose target is Mine, and it owns the File object. This is the usual grant for a client that creates its own files, because the Configuration Store makes the creator the owner.
+- It holds a grant whose target is the Wildcard, which is the Null UUID. That grant covers every file.
+
+For List Storage, the service accepts only a grant whose target is the Wildcard itself, because the list covers every file at once.
+
+A grant on a class of files MUST NOT give a caller rights over files outside that class. For this reason the service checks the file's own UUID rather than only the Wildcard. A principal that may upload one kind of file cannot fill an empty File object of another kind.
+
+### A worked example
+
+An Edge Agent stores the snapshots it takes. It creates File objects in its own class of files and chooses each object's UUID itself. It also uploads to them, reads them back and cleans them up. A site gives the agent's principal these grants.
+
+| Permission | Target | Plural | Effect |
+|---|---|---|---|
+| Create specific object (Configuration Store) | the snapshot class | no | It may create File objects in that class with UUIDs it chooses. It owns each one it creates. Create object is not enough when the agent picks the UUID. |
+| Upload | Mine | yes | It may upload to the files it owns. |
+| Download | Mine | yes | It may download the files it owns. |
+| Delete | Mine | yes | It may delete the content of the files it owns. |
+| Delete object (Configuration Store) | Mine | yes | It may then delete the File objects it owns. |
+
+Because every grant on Mine covers only the agent's own files, a second Edge Agent with the same grants cannot read or delete the first agent's snapshots. A person who reviews the snapshots might instead hold a plural grant of Download on the snapshot class. That grant covers every snapshot, whoever made it.
+
+### What the service itself needs
+
+A Files service runs as a Factory+ principal of its own. That principal needs these grants for the checks above.
+
+| Grant | Target | Used for |
+|---|---|---|
+| Read ACLs | Files permission group | Reading its callers' Files permissions from Auth. |
+| Read config and Write config | Files configuration application | Writing and removing upload records. |
+| Read members | File class and Device class | Checking that a file UUID and a `device-uuid` are what they claim to be. |
+
+## Service routes
+
+As on every Factory+ service, `GET /ping` returns the service UUID and the interface version, which is `1.0.0`. The [ping response](/docs/services/specification#ping) is defined in the service specification. `POST /token` issues a bearer token for this service.
+
+:::warning[Deprecated]
+`POST /v1/file` always answers 410. It used to create a File object and store its content in one request. Clients create the File object in the Configuration Store and then use `PUT /v1/file/{uuid}`.
+:::
+
+## Well-known UUIDs
+
+<WellKnownUUID type="Service" name="Files"
+               uuid="a2a6efc5-9793-4486-9fd9-7caf9e3b5451"
+               description="The service UUID that the Files service is registered under in the Directory." />
+
+<WellKnownUUID type="Class" name="File"
+               uuid="b8fae5ab-678e-4d35-802f-2dd8ee3b5b02"
+               description="Rank 1 class. Every file is a member of it, directly or through a subclass such as a file type." />
+
+<WellKnownUUID type="Class" name="File type"
+               uuid="923801b3-c97a-48d8-8af9-da97dc13fe2d"
+               description="Rank 2 class whose members are the kinds of file. Each member is a subclass of File." />
+
+<WellKnownUUID type="Class" name="File group"
+               uuid="cd5b941e-f952-4cba-9db5-323b1db80d23"
+               description="Rank 2 class that collects every class of files. File is a member and File type is a subclass." />
+
+<WellKnownUUID type="File type" name="PDF"
+               uuid="291aa8d4-b743-46b2-a883-0fa1c94e419a"
+               description="PDF documents." />
+
+<WellKnownUUID type="File type" name="CSV"
+               uuid="d006b2ab-0df2-4f99-abd9-e15d8c9cd359"
+               description="Comma-separated values." />
+
+<WellKnownUUID type="File type" name="CAD"
+               uuid="ff7c1a80-7866-48a7-aa2b-c4beb1878a4b"
+               description="CAD models." />
+
+<WellKnownUUID type="File type" name="TXT"
+               uuid="68a241cc-5ea7-45df-a1c4-87a35079795d"
+               description="Plain text." />
+
+<WellKnownUUID type="Application" name="Files configuration"
+               uuid="731cb924-71bb-49fa-8cb8-1584bd1ebad3"
+               description="Holds the upload record of each file, keyed by the file's UUID." />
+
+The Files permissions are listed under [Permissions](#permissions). Every framework UUID is also collected in the [well-known UUIDs](/docs/reference/well-known-uuids) reference.
+
+## API reference
+
+<OpenAPISpecRenderer url={useBaseUrl('/spec/files.yaml')} text={'the Files service'} />
+
+:::note[In ACS]
+The `acs-files` service implements this interface and stores content on a local file system, with an upload size limit set when it is deployed. Other ACS components keep their own kinds of file in subclasses of File, such as the class of Edge Scout snapshots.
+
+If the UUID in the path of a `PUT` or `DELETE` is not well formed, `acs-files` answers `400` rather than `410`. This is a known deviation still to be fixed. Its `GET` answers `410` as required.
+:::
+
