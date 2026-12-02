@@ -61,10 +61,12 @@ Each row on the welcome page's comparison table, with the files that back its Fa
 
 **New edge cluster** (strong)
 
-- `amrc-connectivity-stack/acs-cluster-manager/lib/clusters.js:199-225`
-- `amrc-connectivity-stack/acs-cluster-manager/lib/edge-deploy.js:42-46`
-- `amrc-connectivity-stack/acs-admin/src/pages/EdgeManager/EdgeClusters/EdgeCluster.vue:11-24`
-- `amrc-connectivity-stack/acs-admin/src/pages/EdgeManager/EdgeClusters/EdgeCluster.vue:318-335`
+- `amrc-connectivity-stack/acs-gateway-depot/lib/depot.js:85-127` (a booted gateway waits for approval, then gets its installer settings)
+- `amrc-connectivity-stack/acs-gateway-depot/lib/depot.js:213-216` (onboarding)
+- `amrc-connectivity-stack/acs-gateway-depot/lib/autoinstall.js:103-151` (K3s and the rest installed from the depot)
+- `amrc-connectivity-stack/acs-admin/src/components/GatewayDepot/ApproveForm.vue`
+- `amrc-connectivity-stack/acs-cluster-manager/lib/clusters.js:199-225` (the cluster the gateway joins as)
+- ACS PR #939, which added the Gateway Depot in v7.1.0
 
 **Monitoring** (medium)
 
