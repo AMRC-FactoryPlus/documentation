@@ -1,109 +1,146 @@
-import React, { createContext, useContext } from 'react';
+/*
+ * Factory+ documentation
+ * Brick diagrams of the framework's central services and edge functions.
+ */
+import React from "react";
+import { useHistory } from "@docusaurus/router";
 import useBaseUrl from "@docusaurus/useBaseUrl";
 
-const Colours = {
-    dark:   "bg-brand text-white dark:bg-brand-10 dark:text-brand",
-    mid:    "bg-brand-80 text-white dark:bg-brand-40 dark:text-brand",
-    light:  "bg-brand-20 text-brand dark:bg-brand-90 dark:text-white",
-    white:  "bg-white text-brand dark:bg-brand dark:text-white",
+const Fill = {
+    dark:   "fp-brick fp-dark",
+    mid:    "fp-brick fp-mid",
+    light:  "fp-brick fp-light",
+    frame:  "fp-frame",
+};
+const Text = {
+    dark:   "fp-text-dark",
+    mid:    "fp-text-mid",
+    light:  "fp-text-light",
 };
 
-/* Looking these up works. Building a class name using string
- * interpolation doesn't. Don't ask me. */
-const Justify = {
-    start:  "justify-start",
-    center: "justify-center",
-    end:    "justify-end",
-};
+const W = 760;      /* drawing width */
+const G = 8;        /* gap between bricks */
+const T = 44;       /* band and brick thickness */
+const PAD = 16;     /* frame padding */
+const HEAD = 40;    /* frame title height */
 
-const Ctx = createContext({});
+function Shape (props) {
+    const { name, to, hilite, style, d, rect, label, children } = props;
+    const history = useHistory();
+    const href = useBaseUrl(to ?? "/");
+    const faded = hilite && name != hilite;
+    const s = faded ? "light" : style;
+    const go = () => to && history.push(href);
+    const link = to ? {
+        role: "link", tabIndex: 0, "aria-label": label, onClick: go,
+        onKeyDown: e => e.key == "Enter" && go(),
+        style: { cursor: "pointer" },
+    } : {};
 
-function FpCpt (props) {
-    const { layout, name, style, justify, vertical, children } = props;
-
-    const { base, hilite } = useContext(Ctx);
-
-    const hidden = (hilite && name != hilite);
-    const colour = hidden ? `${Colours.light} opacity-30` : Colours[style ?? "light"];
-    const classes = `p-4 items-center flex ${Justify[justify ?? "center"]} ${layout} ${colour}`;
-    const direct = vertical ? { writingMode: "vertical-lr" } : {};
-
-    const content = base
-        ? <a href={useBaseUrl(`${base}/${name}`)} style={{ color: "inherit" }}>{children}</a>
-        : children;
-
-    return <div className={classes} style={direct}>{content}</div>;
+    return <g {...link} opacity={faded ? 0.35 : 1}>
+        {d
+            ? <path d={d} className={Fill[s]} />
+            : <rect {...rect} className={Fill[s]} />}
+        <g className={Text[s]}>{children}</g>
+    </g>;
 }
 
-function Cluster (props) {
-    const { title, path, hilite, children } = props;
+function Label ({ x, y, anchor = "middle", vertical, children }) {
+    const rotate = vertical ? `rotate(-90 ${x} ${y})` : undefined;
+    return <text x={x} y={y} textAnchor={anchor} dominantBaseline="central"
+        transform={rotate} fontSize="17" style={{ fontFamily: "inherit" }}>{children}</text>;
+}
 
-    const base = `docs/framework-components/${path}`;
-    const ctx = { hilite, base };
-
-    return <div className="mb-10 mx-auto text-center w-full flex justify-center">
-        <div className="flex flex-col">
-            <div
-              className="p-2 ring ring-brand-20 bg-brand-5 rounded-lg">
-                <div className="uppercase font-bold tracking-wider text-brand-60">
-                    {title}
-                </div>
-                <div
-                  className="p-2 border border-3 border-red">
-                    <div
-                      className="flex">
-                        <Ctx.Provider
-                          value={ctx}>{children}</Ctx.Provider>
-                    </div>
-                </div>
-            </div>
-        </div>
+function Frame ({ title, width, height, children }) {
+    const fw = width + 2 * PAD, fh = height + HEAD + PAD;
+    return <div className="mb-10 flex justify-center">
+        <svg viewBox={`0 0 ${fw} ${fh}`} style={{ width: "100%", maxWidth: `${fw}px` }}
+            role="img" aria-label={`${title} diagram`}>
+            <rect x="1" y="1" width={fw - 2} height={fh - 2} rx="10"
+                className={Fill.frame} strokeWidth="2" />
+            <text x={fw / 2} y={HEAD / 2 + 6} textAnchor="middle" dominantBaseline="central"
+                fontSize="15" fontWeight="700" letterSpacing="2"
+                className="fp-title">{title.toUpperCase()}</text>
+            <g transform={`translate(${PAD} ${HEAD})`}>{children}</g>
+        </svg>
     </div>;
 }
 
-export function CentralCluster (props) {
-    const { hilite } = props;
-    
-    return <Cluster
-      title="Central Cluster"
-      path="central"
-      hilite={hilite}>
-        <FpCpt
-          name="identity" vertical style="dark" justify="end" layout="w-[3vw]">Identity</FpCpt>
-        <div className="flex flex-col">
-            <FpCpt name="identity" style="dark" layout="h-[3vw]"></FpCpt>
-            <FpCpt name="authorisation" style="mid" vertical justify="end"
-                layout="flex-1 mt-2 ml-2 w-[3vw]">Authorisation</FpCpt>
-        </div>
-        <div className="grid grid-cols-5 gap-2">
-            <FpCpt name="identity" style="dark" justify="end" layout="col-span-full h-[3vw]">Identity</FpCpt>
-            <FpCpt name="authorisation" style="mid" justify="end" layout="col-span-full h-[3vw]">Authorisation</FpCpt>
-            <FpCpt name="directory" layout="ml-2">Directory</FpCpt>
-            <FpCpt name="configuration-store">Config Store</FpCpt>
-            <FpCpt name="commands">Commands</FpCpt>
-            <FpCpt name="git">Git Server</FpCpt>
-            <FpCpt name="manager">Manager</FpCpt>
-            <FpCpt name="data-warehouse" layout="ml-2">Data Warehouse</FpCpt>
-            <FpCpt name="cluster-manager">Cluster Manager</FpCpt>
-            <FpCpt name="monitor">Central Monitor</FpCpt>
-            <FpCpt name="UNS">UNS</FpCpt>
-            <FpCpt name=""></FpCpt>
-            <FpCpt name="mqtt" layout="col-span-full ml-2">MQTT</FpCpt>
-        </div>
-    </Cluster>;
-};
+/* An L-shaped band whose outer corner is at (o, o). */
+function band (o, height) {
+    return `M${o} ${o} H${W} V${o + T} H${o + T} V${height} H${o} Z`;
+}
 
-export function EdgeCluster (props) {
-    const { hilite } = props;
+const D = "/docs";
+const CENTRAL = [
+    ["directory", "Directory", "services/directory"],
+    ["configuration-store", "Configuration Store", "services/configuration-store"],
+    ["command-escalation", "Command Escalation", "services/command-escalation"],
+    ["historian", "Historian", "services/historian"],
+    ["uns", "Unified Namespace", "data/uns"],
+    ["files", "Files", "services/files"],
+    ["data-access", "Data Access", "services/data-access"],
+    ["i3x", "i3X", "services/i3x"],
+];
 
-    return <Cluster title="Edge clusters" path="edge" hilite={hilite}>
-        <FpCpt name="flux" style="mid" vertical justify="end" layout="w-[3vw]">Flux</FpCpt>
-        <div className="grid grid-cols-3 gap-2">
-            <FpCpt name="flux" style="mid" justify="end" layout="col-span-full h-[3vw]">Flux</FpCpt>
-            <FpCpt name="sealed-secrets" layout="ml-2">Sealed Secrets</FpCpt>
-            <FpCpt name="edge-sync">Edge Sync</FpCpt>
-            <FpCpt name="monitor">Edge Monitor</FpCpt>
-            <FpCpt name="edge-agent" layout="ml-2 col-span-full">Edge Agents</FpCpt>
-        </div>
-    </Cluster>;
+export function CentralCluster ({ hilite }) {
+    const a = T + G;                /* Authorisation band offset */
+    const b = a + T + G;            /* inner grid origin */
+    const cols = 4;
+    const cw = (W - b - (cols - 1) * G) / cols;
+    const H = b + 3 * T + 2 * G;
+
+    return <Frame title="Central services" width={W} height={H}>
+        <Shape name="identity" to={`${D}/identity/principals`} hilite={hilite} style="dark"
+            d={band(0, H)} label="Identity">
+            <Label x={W - 16} y={T / 2} anchor="end">Identity</Label>
+            <Label x={T / 2} y={H - 16} anchor="start" vertical>Identity</Label>
+        </Shape>
+        <Shape name="authorisation" to={`${D}/identity/authorisation`} hilite={hilite} style="mid"
+            d={band(a, H)} label="Authorisation">
+            <Label x={W - 16} y={a + T / 2} anchor="end">Authorisation</Label>
+            <Label x={a + T / 2} y={H - 16} anchor="start" vertical>Authorisation</Label>
+        </Shape>
+        {CENTRAL.map(([name, label, path], i) => {
+            const x = b + (i % cols) * (cw + G);
+            const y = b + Math.floor(i / cols) * (T + G);
+            return <Shape key={name} name={name} to={`${D}/${path}`} hilite={hilite} style="light"
+                rect={{ x, y, width: cw, height: T }} label={label}>
+                <Label x={x + cw / 2} y={y + T / 2}>{label}</Label>
+            </Shape>;
+        })}
+        <Shape name="mqtt" to={`${D}/services/mqtt`} hilite={hilite} style="mid"
+            rect={{ x: b, y: b + 2 * (T + G), width: W - b, height: T }} label="MQTT">
+            <Label x={b + (W - b) / 2} y={b + 2 * (T + G) + T / 2}>MQTT</Label>
+        </Shape>
+    </Frame>;
+}
+
+const EW = 460;
+export function EdgeCluster ({ hilite }) {
+    const cw = (EW - 2 * G) / 3;
+    const row = i => i * (T + G);
+    const bricks = [
+        ["driver-protocol", "Driver", "edge/driver-protocol"],
+        ["driver-protocol", "Driver", "edge/driver-protocol"],
+        ["device-discovery", "Device discovery", "edge/device-discovery"],
+    ];
+
+    return <Frame title="Edge" width={EW} height={row(3) - G}>
+        <Shape name="edge-agent" to={`${D}/edge/edge-agent`} hilite={hilite} style="dark"
+            rect={{ x: 0, y: 0, width: EW, height: T }} label="Edge Agent">
+            <Label x={EW / 2} y={T / 2}>Edge Agent</Label>
+        </Shape>
+        {bricks.map(([name, label, path], i) => {
+            const x = i * (cw + G);
+            return <Shape key={i} name={name} to={`${D}/${path}`} hilite={hilite} style="light"
+                rect={{ x, y: row(1), width: cw, height: T }} label={label}>
+                <Label x={x + cw / 2} y={row(1) + T / 2}>{label}</Label>
+            </Shape>;
+        })}
+        <Shape name="devices" hilite={hilite} style="mid"
+            rect={{ x: 0, y: row(2), width: EW, height: T }} label="Devices">
+            <Label x={EW / 2} y={row(2) + T / 2}>Devices</Label>
+        </Shape>
+    </Frame>;
 }

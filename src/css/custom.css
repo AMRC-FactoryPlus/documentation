@@ -7,19 +7,19 @@
     @apply rounded-none bg-white text-brand placeholder-brand-40 focus:outline-none focus:ring-2 focus:ring-brand-30 !important;
 }
 
-.searchQueryInput_CFBF {
+[class*="searchQueryInput_"] {
     @apply rounded-none bg-white text-brand placeholder-brand-40 focus:outline-none focus:ring-2 focus:ring-brand-30 !important;
 }
 
-.dropdownMenu_qbY6 {
+[class*="dropdownMenu_"] {
     @apply rounded-none shadow-none border-solid mt-6 !important;
 }
 
-.suggestion_fB_2 {
+[class*="suggestion_"] {
     @apply rounded-none shadow-none dark:bg-brand dark:text-white !important;
 }
 
-.cursor_eG29 {
+[class*="cursor_"] {
     @apply bg-brand dark:bg-brand-90 !important
 }
 
@@ -38,10 +38,10 @@ html {
 }
 
 /*MermaidJS*/
-rect {
+.docusaurus-mermaid-container rect {
     @apply fill-brand-10 stroke-brand-50 !important;
 }
-polygon {
+.docusaurus-mermaid-container polygon {
     @apply fill-brand-40 stroke-brand !important;
 }
 .docusaurus-mermaid-container {
@@ -52,11 +52,11 @@ polygon {
     @apply bg-brand-20 text-brand-80 w-auto stroke-brand-50 !important;
 }
 
-.codeBlockContainer_node_modules-\@docusaurus-theme-classic-lib-theme-CodeBlock-Container-styles-module {
+[class*="codeBlockContainer_"] {
     @apply rounded-none shadow-none !important;
 }
 
-.codeBlock_node_modules-\@docusaurus-theme-classic-lib-theme-CodeBlock-Content-styles-module {
+[class*="codeBlockContent_"] pre {
     @apply rounded-none bg-brand-5 !important;
 }
 
@@ -90,13 +90,6 @@ html[data-theme='dark'] {
     --ifm-footer-link-color: #E7E9EA;
 }
 
-#particles-js {
-    position: relative;
-    left: 0px;
-    top: 0px;
-    z-index: -100;
-}
-
 code {
     @apply rounded-none px-1 py-0.5 border-none bg-brand-10 dark:bg-brand-80 dark:text-brand-3
 }
@@ -111,6 +104,11 @@ code {
 
 .navbar__items--right > div > button {
     @apply text-white !important;
+}
+
+.navbar__link:hover,
+.navbar__link--active {
+    @apply text-white underline underline-offset-4 !important;
 }
 
 .navbar__toggle {
@@ -189,7 +187,7 @@ code {
 @font-face {
     font-family: 'Source Sans Pro';
     src: local('Source Sans Pro Bold Italic'), local('SourceSansPro-BoldItalic'),
-    url('/static/fonts/SourceSansPro-BoldItalic.ttf') format('truetype');
+    url('/fonts/SourceSansPro-BoldItalic.ttf') format('truetype');
     font-weight: bold;
     font-style: italic;
     font-display: swap;
@@ -198,7 +196,7 @@ code {
 @font-face {
     font-family: 'Source Sans Pro';
     src: local('Source Sans Pro Light'), local('SourceSansPro-Light'),
-    url('/static/fonts/SourceSansPro-Light.ttf') format('truetype');
+    url('/fonts/SourceSansPro-Light.ttf') format('truetype');
     font-weight: 300;
     font-style: normal;
     font-display: swap;
@@ -207,7 +205,7 @@ code {
 @font-face {
     font-family: 'Source Sans Pro';
     src: local('Source Sans Pro Light Italic'), local('SourceSansPro-LightItalic'),
-    url('/static/fonts/SourceSansPro-LightItalic.ttf') format('truetype');
+    url('/fonts/SourceSansPro-LightItalic.ttf') format('truetype');
     font-weight: 300;
     font-style: italic;
     font-display: swap;
@@ -216,7 +214,7 @@ code {
 @font-face {
     font-family: 'Source Sans Pro';
     src: local('Source Sans Pro ExtraLight Italic'), local('SourceSansPro-ExtraLightItalic'),
-    url('/static/fonts/SourceSansPro-ExtraLightItalic.ttf') format('truetype');
+    url('/fonts/SourceSansPro-ExtraLightItalic.ttf') format('truetype');
     font-weight: 200;
     font-style: italic;
     font-display: swap;
@@ -225,7 +223,7 @@ code {
 @font-face {
     font-family: 'Source Sans Pro';
     src: local('Source Sans Pro SemiBold'), local('SourceSansPro-SemiBold'),
-    url('/static/fonts/SourceSansPro-SemiBold.ttf') format('truetype');
+    url('/fonts/SourceSansPro-SemiBold.ttf') format('truetype');
     font-weight: 600;
     font-style: normal;
     font-display: swap;
@@ -234,7 +232,7 @@ code {
 @font-face {
     font-family: 'Source Sans Pro';
     src: local('Source Sans Pro'), local('SourceSansPro-Regular'),
-    url('/static/fonts/SourceSansPro-Regular.ttf') format('truetype');
+    url('/fonts/SourceSansPro-Regular.ttf') format('truetype');
     font-weight: normal;
     font-style: normal;
     font-display: swap;
@@ -243,7 +241,7 @@ code {
 @font-face {
     font-family: 'Source Sans Pro';
     src: local('Source Sans Pro SemiBold Italic'), local('SourceSansPro-SemiBoldItalic'),
-    url('/static/fonts/SourceSansPro-SemiBoldItalic.ttf') format('truetype');
+    url('/fonts/SourceSansPro-SemiBoldItalic.ttf') format('truetype');
     font-weight: 600;
     font-style: italic;
     font-display: swap;
@@ -252,7 +250,7 @@ code {
 @font-face {
     font-family: 'Source Sans Pro';
     src: local('Source Sans Pro Bold'), local('SourceSansPro-Bold'),
-    url('/static/fonts/SourceSansPro-Bold.ttf') format('truetype');
+    url('/fonts/SourceSansPro-Bold.ttf') format('truetype');
     font-weight: bold;
     font-style: normal;
     font-display: swap;
@@ -261,7 +259,7 @@ code {
 @font-face {
     font-family: 'Source Sans Pro';
     src: local('Source Sans Pro ExtraLight'), local('SourceSansPro-ExtraLight'),
-    url('/static/fonts/SourceSansPro-ExtraLight.ttf') format('truetype');
+    url('/fonts/SourceSansPro-ExtraLight.ttf') format('truetype');
     font-weight: 200;
     font-style: normal;
     font-display: swap;
@@ -270,7 +268,7 @@ code {
 @font-face {
     font-family: 'Source Sans Pro';
     src: local('Source Sans Pro Black'), local('SourceSansPro-Black'),
-    url('/static/fonts/SourceSansPro-Black.ttf') format('truetype');
+    url('/fonts/SourceSansPro-Black.ttf') format('truetype');
     font-weight: 900;
     font-style: normal;
     font-display: swap;
@@ -279,7 +277,7 @@ code {
 @font-face {
     font-family: 'Source Sans Pro';
     src: local('Source Sans Pro Italic'), local('SourceSansPro-Italic'),
-    url('/static/fonts/SourceSansPro-Italic.ttf') format('truetype');
+    url('/fonts/SourceSansPro-Italic.ttf') format('truetype');
     font-weight: normal;
     font-style: italic;
     font-display: swap;
@@ -288,8 +286,24 @@ code {
 @font-face {
     font-family: 'Source Sans Pro';
     src: local('Source Sans Pro Black Italic'), local('SourceSansPro-BlackItalic'),
-    url('/static/fonts/SourceSansPro-BlackItalic.ttf') format('truetype');
+    url('/fonts/SourceSansPro-BlackItalic.ttf') format('truetype');
     font-weight: 900;
     font-style: italic;
     font-display: swap;
 }
+/* Brick diagrams (src/components/Clusters.js) */
+.fp-frame { fill: #F3F4F4; stroke: #D0D2D4; }
+.fp-title { fill: #71787F; }
+.fp-dark { fill: #131E29; }
+.fp-mid { fill: #424B54; }
+.fp-light { fill: #D0D2D4; }
+.fp-text-dark, .fp-text-mid { fill: #FFFFFF; }
+.fp-text-light { fill: #131E29; }
+[data-theme='dark'] .fp-frame { fill: #2B353E; stroke: #424B54; }
+[data-theme='dark'] .fp-title { fill: #B8BBBF; }
+[data-theme='dark'] .fp-dark { fill: #E7E9EA; }
+[data-theme='dark'] .fp-mid { fill: #A1A5A9; }
+[data-theme='dark'] .fp-light { fill: #424B54; }
+[data-theme='dark'] .fp-text-dark, [data-theme='dark'] .fp-text-mid { fill: #131E29; }
+[data-theme='dark'] .fp-text-light { fill: #FFFFFF; }
+g[role='link']:hover .fp-brick, g[role='link']:focus .fp-brick { filter: brightness(1.12); }

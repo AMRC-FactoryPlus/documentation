@@ -1,53 +1,25 @@
-import React, {useEffect} from 'react';
+import React, {useCallback} from 'react';
 import Layout from '@theme/Layout';
 import Link from '@docusaurus/Link';
-import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
 import useBaseUrl from '@docusaurus/useBaseUrl';
-import {useCallback} from "react";
-import Particles from "react-tsparticles";
-import {loadFull} from "tsparticles";
+import Particles from 'react-tsparticles';
+import {loadFull} from 'tsparticles';
+import {FontAwesomeIcon} from '@fortawesome/react-fontawesome';
+import {faGithub} from '@fortawesome/free-brands-svg-icons/faGithub';
 
-import {library} from '@fortawesome/fontawesome-svg-core'
-import {
-    faBinoculars,
-    faCircleDot, faCircleNodes, faCircleNotch,
-    faCode, faDatabase,
-    faFileCode,
-    faGear,
-    faLock,
-    faRocket, faServer, faWarehouse
-} from '@fortawesome/free-solid-svg-icons'
-import {faArrowRight} from '@fortawesome/free-solid-svg-icons'
-import {FontAwesomeIcon} from "@fortawesome/react-fontawesome";
-import {faGithub} from "@fortawesome/free-brands-svg-icons/faGithub";
-
-library.add(faRocket)
-library.add(faArrowRight)
-
-const navigation = [
-    {name: 'Product', href: '#'},
-    {name: 'Features', href: '#'},
-    {name: 'Marketplace', href: '#'},
-    {name: 'Company', href: '#'},
-];
+const ACS_REPO = 'https://github.com/AMRC-FactoryPlus/amrc-connectivity-stack';
 
 export function Header() {
     const particlesInit = useCallback(async engine => {
-        // you can initiate the tsParticles instance (engine) here, adding custom shapes or presets
-        // this loads the tsparticles package bundle, it's the easiest method for getting everything ready
-        // starting from v2 you can add only the features you need reducing the bundle size
         await loadFull(engine);
     }, []);
 
-    const particlesLoaded = useCallback(async container => {
-    }, []);
     return (
         <div className="relative overflow-hidden">
             <Particles
                 className={'-z-50'}
                 id="tsparticles"
                 init={particlesInit}
-                loaded={particlesLoaded}
                 options={{
                     "particles": {
                         "number": {
@@ -126,43 +98,31 @@ export function Header() {
                             <span className="block font-semibold xl:inline">AMRC</span>{' '}
                             <span className="block xl:inline">Factory+</span>
                         </h1>
-                        <div className={'mb-10'}>
-                            <a href="/docs/preface"
-                               className="inline-flex space-x-4 underline-offset-2 !decoration-brand">
-                    <span
-                        className="bg-brand dark:bg-brand-3 px-2.5 py-1 text-xs font-semibold text-white dark:text-brand tracking-wide uppercase">
-                      What's new?
-                    </span>
-                                <span
-                                    className="inline-flex items-center text-sm font-medium text-brand dark:text-brand-3 space-x-1">
-                            <span>Re-engineered from the ground up</span>
-                        </span>
-                            </a>
-                        </div>
                         <p className="mt-3 max-w-md text-base text-brand-80 dark:text-brand-3 sm:text-lg md:mt-5 md:text-xl md:max-w-3xl">
-                            <span className={'font-black'}>Factory+</span> is a cutting-edge open-source reference
-                            framework that establishes the digital blueprints necessary for a state-of-the-art,
-                            connected manufacturing facility.
+                            <span className={'font-black'}>Factory+</span> is an open framework for sharing
+                            manufacturing data. It sets out the data model and the service interfaces that let
+                            independent implementations work together, from the shop floor up to the applications
+                            that use the data.
                         </p>
                         <div className="flex flex-col sm:flex-row  sm:justify-start gap-4 mt-10">
                             <Link className={'hover:no-underline'}
-                                  to={useBaseUrl('/docs/introduction/')}>
+                                  to="/docs/">
                                 <div className="">
                                     <div
                                         className="flex whitespace-nowrap items-center justify-center py-4 text-lg px-10 text-white dark:text-brand bg-brand dark:bg-white hover:bg-opacity-90 dark:hover:bg-brand-3 ring-1 ring-brand dark:ring-white"
                                     >
-                                        Read the Framework
+                                        Read the framework
                                     </div>
                                 </div>
                             </Link>
                             <Link className={'hover:no-underline'}
-                                  to={'https://github.com/AMRC-FactoryPlus/amrc-connectivity-stack'}>
+                                  href={ACS_REPO}>
                                 <div className="">
                                     <div
                                         className="flex whitespace-nowrap items-center justify-center bg-white dark:bg-brand hover:bg-brand dark:hover:bg-white dark:hover:text-brand text-brand hover:text-white dark:text-white py-4 text-lg px-10 ring-1 ring-brand dark:ring-white"
                                     >
-                                        <span className={'mr-3'}>Deploy the AMRC Connectivity Stack</span>
-                                        <FontAwesomeIcon icon={["fas", "rocket"]}/>
+                                        <span className={'mr-3'}>Reference implementation (ACS)</span>
+                                        <FontAwesomeIcon icon={faGithub}/>
                                     </div>
                                 </div>
                             </Link>
@@ -190,7 +150,7 @@ export function Testimonial() {
                             <div className="md:flex-shrink-0">
                                 <img
                                     className="mx-auto h-16 w-16 rounded-full"
-                                    src="/img/arlen.jpeg"
+                                    src={useBaseUrl('/img/arlen.jpeg')}
                                     alt=""
                                 />
                             </div>
@@ -209,12 +169,10 @@ export function Testimonial() {
 }
 
 function Home() {
-    const context = useDocusaurusContext();
-    const {siteConfig = {}} = context;
     return (
         <Layout
-            title={`Home`}
-            description="Factory+">
+            title="Home"
+            description="Factory+ is an open framework for sharing manufacturing data, with conventions and service interfaces that any implementation can follow.">
             <Header></Header>
             <Testimonial></Testimonial>
         </Layout>

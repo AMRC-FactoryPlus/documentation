@@ -1,53 +1,84 @@
 // @ts-check
-// Note: type annotations allow type checking and IDEs autocompletion
 
-const lightCodeTheme = require('prism-react-renderer/themes/github');
-const darkCodeTheme = require('prism-react-renderer/themes/dracula');
-const math = require('remark-math');
-const katex = require('rehype-katex');
+const {themes: prismThemes} = require('prism-react-renderer');
+
+const ACS_REPO = 'https://github.com/AMRC-FactoryPlus/amrc-connectivity-stack';
+
+/* Old URLs from the previous version of the site, kept working so that
+ * existing links land on the page that now covers the same ground. */
+const OLD_IMPLEMENTATION_PAGES = [
+    '/docs/framework-components/central/cluster-manager',
+    '/docs/framework-components/central/git',
+    '/docs/framework-components/central/monitor',
+    '/docs/framework-components/edge/edge-sync',
+    '/docs/framework-components/edge/flux',
+    '/docs/framework-components/edge/sealed-secrets',
+    '/docs/framework-components/edge/monitor',
+];
+
+const redirects = [
+    {from: '/docs/preface', to: '/docs/'},
+    {from: '/docs/introduction', to: '/docs/principles'},
+    {from: '/docs/overview', to: '/docs/principles'},
+    {from: '/docs/schemas', to: '/docs/data/schemas'},
+    {from: '/docs/framework-components/component-overview', to: '/docs/architecture'},
+    {from: '/docs/framework-components/specification', to: '/docs/services/specification'},
+    {from: '/docs/framework-components/central/identity', to: '/docs/identity/principals'},
+    {from: '/docs/framework-components/central/authorisation', to: '/docs/identity/authorisation'},
+    {from: '/docs/framework-components/central/configuration-store', to: '/docs/services/configuration-store'},
+    {from: '/docs/framework-components/central/directory', to: '/docs/services/directory'},
+    {from: '/docs/framework-components/central/commands', to: '/docs/services/command-escalation'},
+    {from: '/docs/framework-components/central/mqtt', to: '/docs/services/mqtt'},
+    {from: '/docs/framework-components/central/uns', to: '/docs/data/uns'},
+    {from: '/docs/framework-components/central/manager', to: '/docs/edge/edge-agent'},
+    {from: '/docs/framework-components/central/data-warehouse', to: '/docs/services/historian'},
+    {from: '/docs/framework-components/edge/edge-agent', to: '/docs/edge/edge-agent'},
+    ...OLD_IMPLEMENTATION_PAGES.map(from => ({from, to: '/docs/implementations'})),
+];
 
 /** @type {import('@docusaurus/types').Config} */
 const config = {
     title: 'Factory+',
-    tagline: 'Factory+ provides an open framework to standardise and simplify the way that data is extracted, transported, stored, processed, consumed and protected across a manufacturing organisation',
+    tagline: 'An open framework for sharing manufacturing data, with conventions and service interfaces that any implementation can follow.',
     favicon: 'img/favicon.png',
+
+    url: 'https://factoryplus.app.amrc.co.uk',
+    baseUrl: '/',
+
+    organizationName: 'AMRC-FactoryPlus',
+    projectName: 'documentation',
+
+    onBrokenLinks: 'throw',
+    onBrokenAnchors: 'warn',
 
     markdown: {
         mermaid: true,
+        hooks: {
+            onBrokenMarkdownLinks: 'warn',
+        },
     },
-    themes: [
-        [
-            require.resolve('@easyops-cn/docusaurus-search-local'),
-            {
-                hashed: true,
-                indexBlog: false,
-                docsRouteBasePath: ['/docs', '/articles']
-            },
-        ],
-        '@docusaurus/theme-mermaid'
-    ],
 
-    // Set the production url of your site here
-    url: 'https://factoryplus.app.amrc.co.uk',
-    // Set the /<baseUrl>/ pathname under which your site is served
-    // For GitHub pages deployment, it is often '/<projectName>/'
-    baseUrl: '/',
-
-    // GitHub pages deployment config.
-    // If you aren't using GitHub pages, you don't need these.
-    organizationName: 'AMRC-FactoryPlus', // Usually your GitHub org/user name.
-    projectName: 'documentation', // Usually your repo name.
-
-    onBrokenLinks: 'throw',
-    onBrokenMarkdownLinks: 'warn',
-
-    // Even if you don't use internalization, you can use this field to set useful
-    // metadata like html lang. For example, if your site is Chinese, you may want
-    // to replace "en" with "zh-Hans".
     i18n: {
         defaultLocale: 'en',
         locales: ['en'],
     },
+
+    clientModules: [require.resolve('./src/client-modules/d3-transition.js')],
+
+    themes: [
+        '@docusaurus/theme-mermaid',
+        [
+            require.resolve('@easyops-cn/docusaurus-search-local'),
+            /** @type {import('@easyops-cn/docusaurus-search-local').PluginOptions} */
+            ({
+                hashed: true,
+                language: ['en'],
+                indexBlog: false,
+                indexPages: false,
+                docsRouteBasePath: ['/docs'],
+            }),
+        ],
+    ],
 
     presets: [
         [
@@ -55,62 +86,38 @@ const config = {
             /** @type {import('@docusaurus/preset-classic').Options} */
             ({
                 docs: {
-                    remarkPlugins: [math],
-                    rehypePlugins: [katex],
+                    routeBasePath: 'docs',
                     sidebarPath: require.resolve('./sidebars.js'),
-                    // Please change this to your repo.
-                    // Remove this to remove the "edit this page" links.
-                    editUrl:
-                        'https://github.com/AMRC-Factoryplus/documentation/tree/main',
+                    editUrl: 'https://github.com/AMRC-FactoryPlus/documentation/tree/main/',
                 },
+                blog: false,
                 theme: {
                     customCss: require.resolve('./src/css/custom.css'),
                 },
             }),
         ],
     ],
-    stylesheets: [
-        {
-            href: 'https://cdn.jsdelivr.net/npm/katex@0.13.24/dist/katex.min.css',
-            type: 'text/css',
-            integrity:
-                'sha384-odtC+0UGzzFL/6PNoE8rX/SPcQDXBJ+uRepguP4QkPCm2LBxH3FA3y+fKSiJ+AmM',
-            crossorigin: 'anonymous',
-        },
-    ],
+
     plugins: [
-        // [
-        //     '@docusaurus/plugin-content-docs',
-        //     {
-        //         id: 'articles',
-        //         path: 'articles',
-        //         breadcrumbs: true,
-        //         routeBasePath: 'articles',
-        //         include: ['**/*.md', '**/*.mdx'],
-        //         exclude: [
-        //             '**/_*.{js,jsx,ts,tsx,md,mdx}',
-        //             '**/_*/**',
-        //             '**/*.test.{js,jsx,ts,tsx}',
-        //             '**/__tests__/**',
-        //         ],
-        //     },
-        // ],
-        async function myPlugin(context, options) {
+        ['@docusaurus/plugin-client-redirects', {redirects}],
+        function tailwindPlugin () {
             return {
-                name: "docusaurus-tailwindcss",
-                configurePostCss(postcssOptions) {
-                    // Appends TailwindCSS and AutoPrefixer.
-                    postcssOptions.plugins.push(require("tailwindcss"));
-                    postcssOptions.plugins.push(require("autoprefixer"));
+                name: 'docusaurus-tailwindcss',
+                configurePostCss (postcssOptions) {
+                    postcssOptions.plugins.push(require('tailwindcss'));
+                    postcssOptions.plugins.push(require('autoprefixer'));
                     return postcssOptions;
                 },
             };
-        }
+        },
     ],
 
     themeConfig:
-    /** @type {import('@docusaurus/preset-classic').ThemeConfig} */
+        /** @type {import('@docusaurus/preset-classic').ThemeConfig} */
         ({
+            mermaid: {
+                theme: {light: 'neutral', dark: 'dark'},
+            },
             navbar: {
                 logo: {
                     alt: 'AMRC Logo',
@@ -118,13 +125,38 @@ const config = {
                 },
                 items: [
                     {
-                        position: 'right',
+                        type: 'docSidebar',
+                        sidebarId: 'framework',
+                        label: 'Framework',
+                        position: 'left',
+                    },
+                    /* Plain links rather than 'doc' items: a 'doc' item shows
+                     * as active on every page of its sidebar, and all our
+                     * pages share one sidebar. */
+                    {
+                        to: '/docs/services/specification',
+                        label: 'Specification',
+                        position: 'left',
+                    },
+                    {
+                        to: '/docs/glossary',
+                        label: 'Glossary',
+                        position: 'left',
+                    },
+                    {
+                        href: ACS_REPO,
                         label: 'AMRC Connectivity Stack',
-                        href: 'https://github.com/AMRC-FactoryPlus/amrc-connectivity-stack',
+                        position: 'right',
                     },
                 ],
             },
             footer: {
+                logo: {
+                    alt: 'AMRC Logo',
+                    src: 'img/logo.png',
+                    href: 'https://amrc.co.uk',
+                    height: 40,
+                },
                 links: [
                     {
                         title: 'The Team',
@@ -148,24 +180,42 @@ const config = {
                         ],
                     },
                     {
+                        title: 'Factory+',
+                        items: [
+                            {
+                                label: 'Framework',
+                                to: '/docs/',
+                            },
+                            {
+                                label: 'Specification',
+                                to: '/docs/services/specification',
+                            },
+                            {
+                                label: 'AMRC Connectivity Stack',
+                                href: ACS_REPO,
+                            },
+                        ],
+                    },
+                    {
                         title: 'The AMRC',
                         items: [
                             {
                                 label: 'Website',
-                                to: 'https://amrc.co.uk',
+                                href: 'https://amrc.co.uk',
                             },
                             {
                                 label: 'Twitter',
-                                to: 'https://twitter.com/TheAMRC',
+                                href: 'https://twitter.com/TheAMRC',
                             },
                         ],
-                    }
+                    },
                 ],
-                copyright: `Copyright© (MIT) ${new Date().getFullYear()} University of Sheffield AMRC. Published on 5th April 2021, Updated on 5th April 2023.`,
+                copyright: `Copyright © ${new Date().getFullYear()} University of Sheffield AMRC. Released under the MIT licence.`,
             },
             prism: {
-                theme: lightCodeTheme,
-                darkTheme: darkCodeTheme,
+                theme: prismThemes.github,
+                darkTheme: prismThemes.dracula,
+                additionalLanguages: ['bash', 'http', 'protobuf'],
             },
         }),
 };

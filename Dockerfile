@@ -1,11 +1,12 @@
-FROM nikolaik/python-nodejs
+FROM node:22-bookworm-slim
 
-RUN mkdir /app
 WORKDIR /app
 
-COPY . /app
+COPY package.json yarn.lock /app/
+RUN yarn install --frozen-lockfile
 
-RUN yarn
+COPY . /app
 RUN yarn run build
 
-ENTRYPOINT yarn run serve --port 80 --host 0.0.0.0
+EXPOSE 80
+ENTRYPOINT ["yarn", "run", "serve", "--port", "80", "--host", "0.0.0.0"]
