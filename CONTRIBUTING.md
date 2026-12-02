@@ -31,11 +31,11 @@ The pages follow these rules. `docs/principles.mdx`, `docs/services/configuratio
 
 ## Building
 
-The site needs Node 20 or later.
+The site needs Node 22 or later.
 
 ```bash
 yarn install
-yarn start
+yarn dev
 ```
 
 Run `yarn build` before opening a pull request. The build fails on broken links.

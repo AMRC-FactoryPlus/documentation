@@ -1,0 +1,14 @@
+---
+import Base from '../layouts/Base.astro';
+---
+<Base title="Page not found" description="This page does not exist." noindex>
+    <main id="main" class="fp-home" style="padding: 120px var(--page-pad); text-align: center">
+        <p style="font-family: var(--mono); color: var(--muted); margin: 0 0 12px">404</p>
+        <h1 style="margin: 0 0 16px; font-size: 40px; font-weight: 500; letter-spacing: -0.02em">This page does not exist</h1>
+        <p style="margin: 0 auto 28px; max-width: 520px; color: var(--muted); font-size: 17px">It may have moved when the framework pages were reorganised. Search for it, or start from the framework.</p>
+        <div class="fp-hero__actions">
+            <button type="button" class="fp-btn" data-search-open>Search</button>
+            <a href="/docs/" class="fp-btn fp-btn--primary">Go to the framework</a>
+        </div>
+    </main>
+</Base>

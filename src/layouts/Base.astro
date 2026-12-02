@@ -1,0 +1,126 @@
+---
+/* Every page: <head>, the header with search, the page itself and the
+ * footer. The search dialog and the phone menu live here too. */
+import '@fontsource-variable/geist';
+import '@fontsource-variable/geist-mono';
+import '../styles/site.css';
+import {loadNav} from '../nav';
+
+interface Props {
+    title: string;
+    description: string;
+    current?: string;
+    noindex?: boolean;
+}
+
+const {title, description, current, noindex = false} = Astro.props;
+const {groups} = await loadNav();
+const canonical = new URL(Astro.url.pathname, Astro.site).href;
+const fullTitle = title === 'Factory+' ? title : `${title} | Factory+`;
+const ACS = 'https://github.com/AMRC-FactoryPlus/amrc-connectivity-stack';
+const section = !current ? 'home'
+    : current === 'services/specification' ? 'spec'
+    : current === 'glossary' ? 'glossary' : 'framework';
+---
+<!doctype html>
+<html lang="en-GB">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    {noindex ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={canonical} />}
+    <meta property="og:site_name" content="Factory+" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="/img/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/img/favicon.png" type="image/png" />
+    <script is:inline>
+        (() => {
+            const saved = localStorage.getItem('fp-theme');
+            const dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+            document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        })();
+    </script>
+</head>
+<body>
+    <a href="#main" class="fp-skip">Skip to content</a>
+    <header class="fp-header">
+        <div class="fp-header__row">
+            <a href="/" class="fp-brand" aria-label="Factory+ home">
+                <span aria-hidden="true">Factory</span><svg class="fp-brand__plus" aria-hidden="true" viewBox="0 0 22 22"><rect x="1" y="1" width="20" height="20" rx="5" fill="currentColor"></rect><path d="M11 6v10M6 11h10" stroke="var(--paper)" stroke-width="2.4" stroke-linecap="round"></path></svg>
+            </a>
+            <nav class="fp-header__nav" aria-label="Main">
+                <a href="/docs/" aria-current={section === 'framework' ? 'page' : undefined} data-label="Framework">Framework</a>
+                <a href="/docs/services/specification" aria-current={section === 'spec' ? 'page' : undefined} data-label="Specification">Specification</a>
+                <a href="/docs/glossary" aria-current={section === 'glossary' ? 'page' : undefined} data-label="Glossary">Glossary</a>
+            </nav>
+            <span class="fp-header__spacer"></span>
+            <button type="button" class="fp-search-trigger" data-search-open aria-haspopup="dialog" aria-keyshortcuts="Meta+K Control+K /">
+                <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+                <span>Search</span>
+                <kbd>⌘K</kbd>
+            </button>
+            <button type="button" class="fp-icon-btn" data-theme-toggle aria-label="Switch between light and dark">
+                <svg class="fp-icon-sun" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
+                <svg class="fp-icon-moon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"></path></svg>
+            </button>
+            <button type="button" class="fp-icon-btn fp-menu-btn" data-menu-open aria-label="Open menu" aria-controls="fp-menu" aria-expanded="false">
+                <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M4 12h16M4 17h16"></path></svg>
+            </button>
+        </div>
+    </header>
+
+    <slot />
+
+    <footer class="fp-footer">
+        <div class="fp-footer__row">
+            <a href="https://amrc.co.uk" class="fp-cobrand"><span class="fp-amrc" aria-hidden="true"></span><span>Developed by the University of Sheffield AMRC</span></a>
+            <span class="fp-footer__links">
+                <a href="https://amrc.co.uk">The AMRC</a>
+                <a href={ACS}>AMRC Connectivity Stack</a>
+                <a href="https://github.com/AMRC-FactoryPlus/documentation">Source</a>
+            </span>
+        </div>
+        <div class="fp-footer__row fp-footer__row--legal">
+            <span>Copyright © {new Date().getFullYear()} University of Sheffield AMRC. Released under the MIT licence.</span>
+        </div>
+    </footer>
+
+    <dialog class="fp-menu" id="fp-menu" aria-label="Menu">
+        <div class="fp-menu__head">
+            <span class="fp-brand" aria-label="Factory+"><span aria-hidden="true">Factory</span><svg class="fp-brand__plus" aria-hidden="true" viewBox="0 0 22 22"><rect x="1" y="1" width="20" height="20" rx="5" fill="currentColor"></rect><path d="M11 6v10M6 11h10" stroke="var(--paper)" stroke-width="2.4" stroke-linecap="round"></path></svg></span>
+            <button type="button" class="fp-icon-btn" data-menu-close aria-label="Close menu">
+                <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+            </button>
+        </div>
+        <nav class="fp-nav fp-nav--sheet" aria-label="Framework pages">
+            {groups.map(g => (
+                <div class="fp-nav__group">
+                    {g.name && <div class="fp-nav__heading">{g.name}</div>}
+                    <ul class="fp-nav__list">
+                        {g.pages.map(p => <li><a class="fp-nav__link" href={p.href} aria-current={p.id === current ? 'page' : undefined}>{p.label}</a></li>)}
+                    </ul>
+                </div>
+            ))}
+            <a class="fp-nav__link" href={ACS}>AMRC Connectivity Stack ↗</a>
+        </nav>
+    </dialog>
+
+    <dialog class="fp-search" aria-label="Search the framework">
+        <div class="fp-search__box">
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+            <input type="search" placeholder="Search the framework" aria-label="Search the framework" autocomplete="off" spellcheck="false" />
+            <kbd>Esc</kbd>
+        </div>
+        <ul class="fp-search__results" role="listbox" aria-label="Results"></ul>
+        <p class="fp-search__empty" hidden></p>
+    </dialog>
+
+    <script>
+        import '../scripts/site';
+    </script>
+</body>
+</html>

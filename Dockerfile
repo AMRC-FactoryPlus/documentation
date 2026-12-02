@@ -1,4 +1,4 @@
-FROM node:22-bookworm-slim
+FROM node:22-bookworm-slim AS build
 
 WORKDIR /app
 
@@ -8,5 +8,9 @@ RUN yarn install --frozen-lockfile
 COPY . /app
 RUN yarn run build
 
+FROM nginx:1.27-alpine
+
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/dist /usr/share/nginx/html
+
 EXPOSE 80
-ENTRYPOINT ["yarn", "run", "serve", "--port", "80", "--host", "0.0.0.0"]
