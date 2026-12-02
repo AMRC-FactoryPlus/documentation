@@ -54,8 +54,8 @@
         {
           "label": "New edge cluster",
           "p2p": "Built and configured by hand",
-          "acs": "One bootstrap command copied from Admin UI",
-          "acs_detail": "The Cluster Manager generates a bootstrap script that installs Flux and the cluster files, and the Admin UI copies a curl command to run on the first node."
+          "acs": "Provisioned centrally by the Gateway Depot",
+          "acs_detail": "A blank PC booted from the Gateway Depot's USB stick appears in the Admin UI. Once approved it installs Ubuntu, its network, firewall and K3s from the depot, and onboarding it from the same page makes it an edge cluster, with nobody typing on the gateway."
         },
         {
           "label": "Monitoring",
