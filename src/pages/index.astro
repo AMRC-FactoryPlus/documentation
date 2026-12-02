@@ -1,0 +1,372 @@
+---
+/* The welcome page (design A, "Live map"). The "I'm technical" switch
+ * swaps the plain-language view (before and after diagrams, the three
+ * foundations, the testimonial) for the interactive system map and the
+ * list of what the framework defines. */
+import Base from '../layouts/Base.astro';
+import WhyDiagrams from '../components/WhyDiagrams.astro';
+import map from '../data/map.json';
+import lensData from '../data/lenses.json';
+import sections from '../data/sections.json';
+
+const ROW_HREF: Record<string, string> = {
+    principles: '/docs/principles', architecture: '/docs/architecture', glossary: '/docs/glossary',
+    principals: '/docs/identity/principals', authentication: '/docs/identity/authentication',
+    authorisation: '/docs/identity/authorisation', sparkplug: '/docs/data/sparkplug',
+    schemas: '/docs/data/schemas', uns: '/docs/data/uns', 'edge-agent': '/docs/edge/edge-agent',
+    'driver-protocol': '/docs/edge/driver-protocol', 'device-discovery': '/docs/edge/device-discovery',
+    specification: '/docs/services/specification', directory: '/docs/services/directory',
+    i3x: '/docs/services/i3x', uuids: '/docs/reference/well-known-uuids', implementations: '/docs/implementations',
+};
+const ICON_CLASS: Record<string, string> = {
+    'Start here': 'plain', 'Identity and access': 'central', 'Data model': 'data',
+    Edge: 'edge', Services: 'svc', Reference: 'plain',
+};
+/* A small icon for each group's header. */
+const GROUP_ICON: Record<string, string> = {
+    'Start here': '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+    'Identity and access': '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/>',
+    'Data model': '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
+    Edge: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
+    Services: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
+    Reference: '<path d="M4 19V5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2zM8 7h8"/>',
+};
+const SPEC_HREF: Record<string, string> = {
+    identity: '/docs/identity/principals', auth: '/docs/identity/authorisation', dir: '/docs/services/directory',
+    cs: '/docs/services/configuration-store', ce: '/docs/services/command-escalation', mqtt: '/docs/services/mqtt',
+    hist: '/docs/services/historian', uns: '/docs/data/uns', edge: '/docs/edge/edge-agent',
+    da: '/docs/services/data-access', i3x: '/docs/services/i3x', files: '/docs/services/files',
+};
+
+/* The icons were drawn in a fixed colour; the row's icon class colours them. */
+const icon = (svg: string) => svg.replace(/stroke="#[0-9A-Fa-f]{6}"/g, 'stroke="currentColor"');
+const lenses = lensData.LENSES;
+const first = lensData.DETAIL.mqtt;
+const ACS = 'https://github.com/AMRC-FactoryPlus/amrc-connectivity-stack';
+const description = 'Factory+ is an open framework that defines how machines and applications in a connected factory find, share and protect their data.';
+---
+<Base title="Factory+" description={description}>
+<main id="main" class="fp-home is-why" data-home>
+
+    <section class="fp-hero">
+        <button type="button" class="fp-switch" role="switch" aria-checked="false" data-tech-switch>
+            <span class="fp-switch__track" aria-hidden="true"><span class="fp-switch__knob"><svg class="fp-switch__nerd" viewBox="0 0 20 20" fill="none" stroke="#3A2A12" stroke-linecap="round" stroke-linejoin="round"><circle cx="6.4" cy="8.4" r="2.9" stroke-width="1.4" fill="#FFFFFF"></circle><circle cx="13.6" cy="8.4" r="2.9" stroke-width="1.4" fill="#FFFFFF"></circle><path d="M9.3 8.1h1.4M3.5 7.6L2.2 7M16.5 7.6l1.3-.6" stroke-width="1.2"></path><circle cx="6.9" cy="8.7" r="1" fill="#3A2A12" stroke="none"></circle><circle cx="14.1" cy="8.7" r="1" fill="#3A2A12" stroke="none"></circle><path d="M6.6 13.2c1.9 1.7 4.9 1.7 6.8 0" stroke-width="1.3"></path><path d="M9 14.3v1.3h2v-1.3" stroke-width="0.9" fill="#FFFFFF"></path></svg></span></span>
+            I'm technical
+        </button>
+        <h1>
+            <span data-show="simple">Factory connectivity, <b>done right</b>.</span>
+            <span data-show="tech">Build your <b>Unified Namespace</b> on Factory+.</span>
+        </h1>
+        <p data-show="simple">{description}</p>
+        <p data-show="tech">Factory+ is the open framework for industrial data. Built on Sparkplug B and MQTT, with identity, a service directory, centrally configured Edge Agents and a versioned HTTP API for every service.</p>
+        <div class="fp-hero__actions">
+            <a href="/docs/" class="fp-btn fp-btn--primary">Read the framework</a>
+            <a href={ACS} class="fp-btn">Deploy the AMRC Connectivity Stack<svg class="fp-btn__icon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="7"></circle><circle cx="12" cy="12" r="2.2"></circle><path d="M15.20 12.00L22.20 12.00M14.26 14.26L19.21 19.21M12.00 15.20L12.00 22.20M9.74 14.26L4.79 19.21M8.80 12.00L1.80 12.00M9.74 9.74L4.79 4.79M12.00 8.80L12.00 1.80M14.26 9.74L19.21 4.79"></path></svg></a>
+        </div>
+    </section>
+
+    <section aria-labelledby="map-h">
+        <h2 id="map-h" class="fp-visually-hidden" style="position:absolute;left:-9999px">How the functions fit together</h2>
+
+        <div class="fp-canvas">
+            <div class="fp-tabs" data-show="tech">
+                <div class="fp-tabs__bar" role="tablist" aria-label="Show part of the system">
+                    <div class="fp-tabs__row" role="presentation">
+                        {lenses.filter(l => !l.why).map((l, i) => <button type="button" class="fp-tab" role="tab" aria-selected={i === 0 ? 'true' : 'false'} data-lens={l.id}>{l.label}</button>)}
+                    </div>
+                    <div class="fp-tabs__row fp-tabs__row--why" role="presentation">
+                        {lenses.filter(l => l.why).map(l => <button type="button" class="fp-tab fp-tab--why" role="tab" aria-selected="false" data-lens={l.id}>{l.label}</button>)}
+                    </div>
+                </div>
+            </div>
+
+            <div data-view="map">
+                <div class="fp-pan" data-pan>
+                <div class="fp-map" role="group" aria-label="How the functions fit together" data-pan-map>
+                    <div class="fp-map__frame" data-frame="gw" aria-hidden="true" style="left:135px;top:128px;width:385px;height:302px;border:1.5px dashed var(--orange)"></div>
+                    <div class="fp-map__frame-label" data-frame="gw" aria-hidden="true" style="left:148px;top:134px;font-size:11px;color:var(--orange-text)">Cell gateway</div>
+                    <div class="fp-map__frame" data-frame="opt" aria-hidden="true" style="left:1050px;top:208px;width:180px;height:324px;border:1.5px dashed var(--teal)"></div>
+                    <div class="fp-map__frame-label" data-frame="opt" aria-hidden="true" style="left:1062px;top:214px;width:160px;font-size:10px;line-height:13px;color:var(--teal-text)">Data consumption and plugin services</div>
+
+                    <svg aria-hidden="true" width="1240" height="640" viewBox="0 0 1240 640">
+                        <defs>
+                            <marker id="fp-ah" orient="auto-start-reverse" markerWidth="8" markerHeight="8" refX="6" refY="4"><path d="M0 0.5 L7 4 L0 7.5 Z" style="fill:var(--map-ink);stroke:none"></path></marker>
+                        </defs>
+                        {map.edges.map(e => <path d={e.d} data-edge={e.id}
+                            stroke-dasharray={e.mqtt ? '1 4' : undefined}
+                            marker-start={e.start ? 'url(#fp-ah)' : undefined}
+                            marker-end={e.end ? 'url(#fp-ah)' : undefined}></path>)}
+                    </svg>
+
+                    {map.labels.map(l => <div class="fp-map__label" aria-hidden="true" data-edge={l.edge} style={`left:${l.x}px;top:${l.y}px`}>{l.text}</div>)}
+
+                    {map.nodes.map(n => n.button
+                        ? <button type="button" class={`fp-node fp-node--${n.kind}`} data-node={n.id} aria-pressed="false" style={`left:${n.x}px;top:${n.y}px;width:${n.w}px`}>{n.label}</button>
+                        : <div class={`fp-node fp-node--${n.kind}`} data-node={n.id} aria-hidden="true" style={`left:${n.x}px;top:${n.y}px;width:${n.w}px`}>{n.label}</div>)}
+                </div>
+                <div class="fp-pan__hint" aria-hidden="true" data-pan-hint>Click the map to zoom with the scroll wheel</div>
+                <div class="fp-pan__tools" role="group" aria-label="Map zoom">
+                    <button type="button" class="fp-pan__btn" aria-label="Zoom in" data-zoom="in"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></svg></button>
+                    <button type="button" class="fp-pan__btn" aria-label="Zoom out" data-zoom="out"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"></path></svg></button>
+                    <button type="button" class="fp-pan__btn" aria-label="Fit the map" data-zoom="fit"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"></path></svg></button>
+                </div>
+                </div>
+
+                <div class="fp-legend">
+                    <span><svg aria-hidden="true" width="28" height="4"><path d="M1 2 H27" style="stroke:var(--map-ink)" stroke-width="1.5"></path></svg>HTTP</span>
+                    <span><svg aria-hidden="true" width="28" height="4"><path d="M1 2 H27" style="stroke:var(--map-ink)" stroke-width="1.5" stroke-dasharray="1 4" stroke-linecap="round"></path></svg>MQTT</span>
+                    <span><i style="background:var(--accent)"></i>Central functions</span>
+                    <span><i style="background:var(--violet)"></i>MQTT broker</span>
+                    <span><i style="background:var(--orange)"></i>Cell gateway</span>
+                    <span><i style="background:var(--teal)"></i>Data consumption and plugin services</span>
+                </div>
+            </div>
+
+            <WhyDiagrams />
+                <div class="fp-detail" role="dialog" aria-label="Function details" data-detail hidden>
+                    <div class="fp-detail__head">
+                        <div class="fp-detail__title">
+                            <span class="fp-detail__name" data-d="name">{first.name}</span>
+                            <span class="fp-detail__group" data-d="group"></span>
+                        </div>
+                        <button type="button" class="fp-detail__close" aria-label="Close details" data-detail-close><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+                    </div>
+                    <p data-d="what">{first.what}</p>
+                    <div style="display:flex;flex-direction:column;gap:4px">
+                        <small>Service UUID</small>
+                        <code data-d="uuid">{first.uuid}</code>
+                    </div>
+                    <a href={SPEC_HREF.mqtt} data-d="spec">{first.spec} →</a>
+                </div>
+        </div>
+
+    </section>
+
+    <div data-show="simple">
+        <section class="fp-found" aria-labelledby="found-h">
+            <h2 id="found-h">A scalable and efficient industrial internet of things (IIoT) architecture rests on three foundations: <span>edge-driven communication, infrastructure-centric design and report by exception.</span></h2>
+            <div class="fp-found__grid">
+                <a class="fp-found__card" href="/docs/principles#edge-driven">
+                    <b><i style="background:var(--orange)"></i>Edge-driven</b>
+                    <span>In an edge-driven architecture, the device or system at the edge of the network decides when to send data.</span>
+                </a>
+                <a class="fp-found__card" href="/docs/principles#infrastructure-centric">
+                    <b><i style="background:var(--accent)"></i>Infrastructure-centric</b>
+                    <span>Infrastructure-centric design connects every device and application to a central infrastructure instead of to each other.</span>
+                </a>
+                <a class="fp-found__card" href="/docs/principles#report-by-exception">
+                    <b><i style="background:var(--violet)"></i>Report by exception</b>
+                    <span>A device reports a value only when it changes.</span>
+                </a>
+            </div>
+            <a href="/docs/principles">Principles →</a>
+        </section>
+        <section class="fp-quote" aria-label="Testimonial">
+            <figure>
+                <blockquote>“If you are considering starting your digital transformation journey, regardless of the industry vertical you are in, the Factory+ Framework is a fantastic place to start. <span>It is a great read that I would highly recommend!”</span></blockquote>
+                <figcaption><b>Arlen Nipper</b> - President and CTO at Cirrus Link, co-inventor of MQTT</figcaption>
+            </figure>
+        </section>
+    </div>
+
+    <section class="fp-section" id="framework" aria-labelledby="explore-h" data-show="tech">
+        <h2 id="explore-h">The Framework</h2>
+        <div class="fp-groups">
+            {sections.map(g => (
+                <div>
+                    <p class={`fp-groups__name fp-groups__name--${ICON_CLASS[g.name]}`}>
+                        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" set:html={GROUP_ICON[g.name]}></svg>
+                        <span>{g.name}</span>
+                    </p>
+                    {g.rows.map(r => (
+                        <a class="fp-row" href={ROW_HREF[r.anchor]}>
+                            <span class={`fp-row__icon fp-row__icon--${ICON_CLASS[g.name]}`} aria-hidden="true" set:html={icon(r.svg)} />
+                            <span class="fp-row__text"><span class="fp-row__title">{r.title}</span><span class="fp-row__desc">{r.desc}</span></span>
+                        </a>
+                    ))}
+                </div>
+            ))}
+        </div>
+    </section>
+</main>
+</Base>
+
+<script>
+    import lensData from '../data/lenses.json';
+
+    const SPEC_HREF: Record<string, string> = {
+        identity: '/docs/identity/principals', auth: '/docs/identity/authorisation', dir: '/docs/services/directory',
+        cs: '/docs/services/configuration-store', ce: '/docs/services/command-escalation', mqtt: '/docs/services/mqtt',
+        hist: '/docs/services/historian', uns: '/docs/data/uns', edge: '/docs/edge/edge-agent',
+        da: '/docs/services/data-access', i3x: '/docs/services/i3x', files: '/docs/services/files',
+    };
+    type Lens = {id: string; label: string; name: string; caption: string; n?: string[]; e?: string[]; why?: boolean; compare?: boolean};
+    type Detail = {name: string; group: string; spec: string; uuid: string; what: string};
+    /* Short names and icons for the group tag in the details panel. */
+    const GROUP: Record<string, {label: string; tone: string; icon: string}> = {
+        'Core functions': {label: 'Core', tone: 'core', icon: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/>'},
+        'Data consumption services': {label: 'Data consumption', tone: 'data', icon: '<ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v13c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-13M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/>'},
+        'Plugin services': {label: 'Plugin', tone: 'data', icon: '<path d="M10 4h4v3a2 2 0 1 0 4 0h2v13H4V7h6z"/>'},
+    };
+    const LENSES = lensData.LENSES as Lens[];
+    const DETAIL = lensData.DETAIL as Record<string, Detail>;
+
+    const home = document.querySelector<HTMLElement>('[data-home]')!;
+    const sw = home.querySelector<HTMLButtonElement>('[data-tech-switch]')!;
+    let tech = localStorage.getItem('fp-tech') === '1';
+    let lensId = 'all';
+    let sel = '';
+
+    function apply () {
+        const lens = tech ? (LENSES.find(l => l.id === lensId) ?? LENSES[0]) : LENSES.find(l => l.why)!;
+        home.classList.toggle('is-tech', tech);
+        home.classList.toggle('is-why', !!lens.why);
+        home.classList.toggle('is-compare', tech && !!lens.compare);
+        home.classList.toggle('is-diagrams', tech && !!lens.why && !lens.compare);
+        sw.setAttribute('aria-checked', String(tech));
+
+        home.querySelectorAll<HTMLButtonElement>('[data-lens]').forEach(b =>
+            b.setAttribute('aria-selected', String(b.dataset.lens === lens.id)));
+        (home.querySelector('[data-detail]') as HTMLElement).hidden = !!lens.why || !sel;
+
+        const nOn = (id: string) => !lens.n || lens.n.includes(id);
+        const eOn = (id: string) => !lens.e || lens.e.includes(id);
+        home.querySelectorAll<HTMLElement>('[data-node]').forEach(el => {
+            const id = el.dataset.node!;
+            el.style.opacity = nOn(id) ? '1' : '0.22';
+            if (el.tagName === 'BUTTON') el.setAttribute('aria-pressed', String(id === sel));
+        });
+        home.querySelectorAll<SVGPathElement>('path[data-edge]').forEach(p =>
+            p.style.opacity = eOn(p.dataset.edge!) ? '1' : '0.12');
+        home.querySelectorAll<HTMLElement>('.fp-map__label').forEach(l =>
+            l.style.opacity = eOn(l.dataset.edge!) ? '1' : '0.2');
+        const gwOn = !lens.n || ['opc', 'mod', 'edge'].some(x => lens.n!.includes(x));
+        const optOn = !lens.n || ['da', 'i3x', 'files'].some(x => lens.n!.includes(x));
+        home.querySelectorAll<HTMLElement>('[data-frame]').forEach(f =>
+            f.style.opacity = (f.dataset.frame === 'gw' ? gwOn : optOn) ? '1' : '0.3');
+
+        if (!sel) return;
+        const d = DETAIL[sel] ?? DETAIL.mqtt;
+        for (const k of ['name', 'what', 'uuid'] as const)
+            home.querySelector(`[data-d="${k}"]`)!.textContent = d[k];
+        const g = GROUP[d.group] ?? GROUP['Core functions'];
+        const tag = home.querySelector<HTMLElement>('[data-d="group"]')!;
+        tag.className = `fp-detail__group fp-detail__group--${g.tone}`;
+        tag.innerHTML = `<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${g.icon}</svg>${g.label}`;
+        const spec = home.querySelector<HTMLAnchorElement>('[data-d="spec"]')!;
+        spec.textContent = `${d.spec} →`;
+        spec.href = SPEC_HREF[sel] ?? SPEC_HREF.mqtt;
+    }
+
+    sw.addEventListener('click', () => {
+        tech = !tech;
+        localStorage.setItem('fp-tech', tech ? '1' : '0');
+        apply();
+        refit();
+    });
+    home.querySelectorAll<HTMLButtonElement>('[data-lens]').forEach(b =>
+        b.addEventListener('click', () => { lensId = b.dataset.lens!; apply(); refit(); }));
+    home.querySelectorAll<HTMLButtonElement>('button[data-node]').forEach(b =>
+        b.addEventListener('click', () => { sel = sel === b.dataset.node ? '' : b.dataset.node!; apply(); }));
+    const closeDetail = () => {
+        const was = sel;
+        sel = '';
+        apply();
+        home.querySelector<HTMLButtonElement>(`button[data-node="${was}"]`)?.focus();
+    };
+    home.querySelector('[data-detail-close]')?.addEventListener('click', closeDetail);
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && sel) closeDetail(); });
+    apply();
+
+    /* Pan and zoom. Dragging and the buttons always work. The scroll wheel
+     * only zooms after the map is clicked, so scrolling the page past it
+     * never gets caught. Clicking anywhere else or pressing Escape releases it. */
+    function refit () { if (fitPending()) fit(); }
+    const pan = home.querySelector<HTMLElement>('[data-pan]')!;
+    const mapEl = home.querySelector<HTMLElement>('[data-pan-map]')!;
+    const hint = home.querySelector<HTMLElement>('[data-pan-hint]')!;
+    const W = 1240, H = 640, MIN = 0.35, MAX = 2.5;
+    let k = 1, x = 0, y = 0, fitK = 1, active = false, hintTimer = 0;
+
+    function draw () {
+        const vw = pan.clientWidth, vh = pan.clientHeight;
+        // Keep at least 30% of the view filled by the map.
+        x = Math.min(Math.max(x, vw * 0.3 - W * k), vw * 0.7);
+        y = Math.min(Math.max(y, vh * 0.3 - H * k), vh * 0.7);
+        mapEl.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
+    }
+    function fit () {
+        const vw = pan.clientWidth;
+        if (!vw) return; // Hidden: fit again when it shows.
+        fitK = Math.min(1, vw / W);
+        pan.style.height = `${Math.round(H * fitK)}px`;
+        k = fitK; x = (vw - W * k) / 2; y = 0;
+        draw();
+    }
+    function zoomAt (f: number, cx: number, cy: number) {
+        const nk = Math.min(MAX, Math.max(MIN, k * f));
+        x = cx - (cx - x) * nk / k; y = cy - (cy - y) * nk / k; k = nk;
+        draw();
+    }
+    function fitPending () { return pan.clientWidth > 0 && (k === 0 || !mapEl.style.transform); }
+    function setActive (on: boolean) {
+        active = on;
+        pan.classList.toggle('is-active', on);
+        if (on) hint.classList.remove('is-shown');
+    }
+
+    pan.addEventListener('wheel', e => {
+        if (!active) {
+            hint.classList.add('is-shown');
+            clearTimeout(hintTimer);
+            hintTimer = window.setTimeout(() => hint.classList.remove('is-shown'), 1400);
+            return;
+        }
+        e.preventDefault();
+        const r = pan.getBoundingClientRect();
+        const d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+        zoomAt(Math.exp(-d * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX - r.left, e.clientY - r.top);
+    }, {passive: false});
+
+    // Drag to pan, and pinch with two fingers.
+    const pts = new Map<number, {x: number; y: number}>();
+    let moved = false, start = {x: 0, y: 0}, pinch = 0;
+    pan.addEventListener('pointerdown', e => {
+        if ((e.target as Element).closest('.fp-pan__tools')) return;
+        setActive(true);
+        pts.set(e.pointerId, {x: e.clientX, y: e.clientY});
+        start = {x: e.clientX, y: e.clientY}; moved = false;
+        if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); }
+    });
+    pan.addEventListener('pointermove', e => {
+        const p = pts.get(e.pointerId);
+        if (!p) return;
+        if (!moved && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 4) return;
+        if (!moved) { moved = true; pan.setPointerCapture(e.pointerId); pan.classList.add('is-dragging'); }
+        if (pts.size === 2) {
+            pts.set(e.pointerId, {x: e.clientX, y: e.clientY});
+            const [a, b] = [...pts.values()];
+            const dist = Math.hypot(a.x - b.x, a.y - b.y), r = pan.getBoundingClientRect();
+            if (pinch) zoomAt(dist / pinch, (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top);
+            pinch = dist;
+            return;
+        }
+        x += e.clientX - p.x; y += e.clientY - p.y;
+        pts.set(e.pointerId, {x: e.clientX, y: e.clientY});
+        draw();
+    });
+    const up = (e: PointerEvent) => { pts.delete(e.pointerId); pinch = 0; if (!pts.size) pan.classList.remove('is-dragging'); };
+    pan.addEventListener('pointerup', up);
+    pan.addEventListener('pointercancel', up);
+    // A drag that starts on a function should not also select it.
+    pan.addEventListener('click', e => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
+    document.addEventListener('pointerdown', e => { if (active && !pan.contains(e.target as Node)) setActive(false); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && active && !sel) setActive(false); });
+
+    home.querySelectorAll<HTMLButtonElement>('[data-zoom]').forEach(b => b.addEventListener('click', () => {
+        const z = b.dataset.zoom;
+        if (z === 'fit') return fit();
+        zoomAt(z === 'in' ? 1.25 : 0.8, pan.clientWidth / 2, pan.clientHeight / 2);
+    }));
+    new ResizeObserver(fit).observe(pan);
+</script>

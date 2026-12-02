@@ -104,44 +104,43 @@ export function Text ({children, className}) {
 
     const paras = children.trim().split(/\n\s*\n/);
     return <div className={className}>
-        {paras.map((p, i) => <p key={i} className="mb-2 last:mb-0">{inline(p.replace(/\s*\n\s*/g, ' '), i)}</p>)}
+        {paras.map((p, i) => <p key={i}>{inline(p.replace(/\s*\n\s*/g, ' '), i)}</p>)}
     </div>;
 }
 
 /* ---- Building blocks -------------------------------------------------- */
 
 export const RestRequest = ({type, url, summary, description, deprecated}) => (
-    <div className="flex flex-col flex-1 mb-3">
-        <div className="text-brand flex flex-wrap items-center">
-            <div className="bg-brand-90 dark:bg-brand-20 dark:text-brand text-white px-2 py-1 font-bold tracking-wide uppercase">{type}</div>
-            <div className={'bg-brand-70 dark:bg-brand-30 text-white dark:text-brand px-2 py-1 font-bold break-all'
-                + (deprecated ? ' line-through' : '')}>{url}</div>
-            {deprecated && <span className="ml-2"><StatusBadge status="deprecated"/></span>}
+    <div className="fp-req">
+        <div className="fp-req__line">
+            <span className={`fp-req__method fp-req__method--${String(type).toLowerCase()}`}>{type}</span>
+            <code className={'fp-req__url' + (deprecated ? ' is-deprecated' : '')}>{url}</code>
+            {deprecated && <StatusBadge status="deprecated"/>}
         </div>
-        {summary && <div className="text-brand bg-brand-10 dark:text-white dark:bg-brand-90 px-4 py-1 font-bold"><Inline>{summary}</Inline></div>}
-        {description && <Text className="text-brand bg-brand-10 dark:bg-brand-90 dark:text-white px-4 py-3">{description}</Text>}
+        {summary && <div className="fp-req__summary"><Inline>{summary}</Inline></div>}
+        {description && <Text className="fp-req__desc">{description}</Text>}
     </div>
 );
 
 function Section ({title, children}) {
-    return <div className="flex flex-col mb-3">
-        <div className="text-brand dark:text-white font-bold tracking-wide uppercase text-sm mb-1">{title}</div>
+    return <div className="fp-api__section">
+        <div className="fp-api__section-title">{title}</div>
         {children}
     </div>;
 }
 
 /* A table whose rows are [name, ...cells]. */
 function Table ({head, rows}) {
-    return <div className="overflow-x-auto">
-        <table className="w-full text-sm border-collapse m-0 table">
+    return <div className="fp-table-wrap">
+        <table className="fp-api__table">
             <thead>
-                <tr className="bg-brand-10 dark:bg-brand-90">
-                    {head.map(h => <th key={h} className="text-left p-2 font-bold border-0">{h}</th>)}
+                <tr>
+                    {head.map(h => <th key={h}>{h}</th>)}
                 </tr>
             </thead>
             <tbody>
-                {rows.map((row, i) => <tr key={i} className="border-0 even:bg-brand-3 odd:bg-brand-5 dark:even:bg-brand-80 dark:odd:bg-brand-70">
-                    {row.map((cell, j) => <td key={j} className="p-2 align-top border-0">{cell}</td>)}
+                {rows.map((row, i) => <tr key={i}>
+                    {row.map((cell, j) => <td key={j}>{cell}</td>)}
                 </tr>)}
             </tbody>
         </table>
@@ -151,7 +150,7 @@ function Table ({head, rows}) {
 const Required = ({required}) => required ? 'Yes' : 'No';
 
 function NameCell ({name, deprecated}) {
-    return <span className="inline-flex flex-wrap items-center gap-1">
+    return <span className="fp-api__name">
         <code>{name}</code>
         <StatusBadge status={deprecated ? 'deprecated' : 'current'}/>
     </span>;
@@ -192,19 +191,19 @@ function SchemaProperties ({spec, schema, depth = 0}) {
     const entries = Object.entries(merged.properties);
     if (!entries.length) return null;
 
-    return <ul className="list-none pl-3 my-1 border-0 border-l-2 border-solid border-brand-20 dark:border-brand-70">
+    return <ul className="fp-api__props">
         {entries.map(([name, raw]) => {
             const {node: p} = deref(spec, raw);
             const child = <SchemaProperties spec={spec} schema={raw} depth={depth + 1}/>;
             const hasChild = (p.properties || p.allOf || (p.items && deref(spec, p.items).node.properties));
-            return <li key={name} className="my-1">
+            return <li key={name}>
                 <code>{name}</code>
-                {merged.required.includes(name) && <span className="text-xs font-bold ml-1">required</span>}
-                <span className="text-brand-60 dark:text-brand-30 ml-2 text-sm">{schemaLabel(spec, raw)}</span>
-                {p.deprecated && <span className="ml-2"><StatusBadge status="deprecated"/></span>}
-                {p.description && <Text className="text-sm text-brand-80 dark:text-brand-20">{p.description}</Text>}
-                {hasChild && <details className="my-1 text-sm">
-                    <summary className="cursor-pointer">Fields</summary>
+                {merged.required.includes(name) && <span className="fp-api__required">required</span>}
+                <span className="fp-api__type">{schemaLabel(spec, raw)}</span>
+                {p.deprecated && <StatusBadge status="deprecated"/>}
+                {p.description && <Text className="fp-api__desc">{p.description}</Text>}
+                {hasChild && <details className="fp-api__fields">
+                    <summary>Fields</summary>
                     {child}
                 </details>}
             </li>;
@@ -216,9 +215,9 @@ function Content ({spec, content}) {
     if (!content) return null;
     return Object.entries(content).map(([type, media]) => {
         const label = schemaLabel(spec, media?.schema);
-        return <div key={type} className="text-sm my-1">
+        return <div key={type} className="fp-api__content">
             <code>{type}</code>
-            {label && <span className="ml-2">{label}</span>}
+            {label && <span className="fp-api__type">{label}</span>}
             {media?.schema && <SchemaProperties spec={spec} schema={media.schema}/>}
         </div>;
     });
@@ -228,8 +227,8 @@ export const RestRequestBody = ({spec, body}) => {
     if (!body) return null;
     const {node: b} = deref(spec, body);
     return <Section title={`Request body${b.required ? ' (required)' : ''}`}>
-        <div className="bg-brand-5 dark:bg-brand-90 p-2">
-            <Text className="text-sm">{b.description}</Text>
+        <div className="fp-api__box">
+            <Text className="fp-api__desc">{b.description}</Text>
             <Content spec={spec} content={b.content}/>
         </div>
     </Section>;
@@ -247,8 +246,8 @@ function Headers ({spec, headers}) {
             <Text>{h.description}</Text>,
         ];
     });
-    return <div className="mt-2">
-        <div className="text-xs font-bold uppercase tracking-wide mb-1">Response headers</div>
+    return <div className="fp-api__headers">
+        <div className="fp-api__section-title">Response headers</div>
         <Table head={['Header', 'Required', 'Type', 'Description']} rows={rows}/>
     </div>;
 }
@@ -259,10 +258,10 @@ export const RestResponses = ({spec, responses}) => {
     return <Section title="Responses">
         {entries.map(([code, raw]) => {
             const {node: r} = deref(spec, raw);
-            return <div key={code} className="flex flex-col sm:flex-row mb-2 bg-brand-5 dark:bg-brand-90">
-                <div className="px-3 py-2 font-bold bg-brand-30 dark:bg-brand-80 text-white sm:w-20 shrink-0">{code}</div>
-                <div className="px-3 py-2 flex-1 min-w-0 dark:text-white">
-                    <Text className="text-sm">{r.description}</Text>
+            return <div key={code} className="fp-api__response">
+                <div className={`fp-api__code fp-api__code--${String(code)[0]}`}>{code}</div>
+                <div className="fp-api__response-body">
+                    <Text className="fp-api__desc">{r.description}</Text>
                     <Headers spec={spec} headers={r.headers}/>
                     <Content spec={spec} content={r.content}/>
                 </div>
@@ -273,11 +272,9 @@ export const RestResponses = ({spec, responses}) => {
 
 /* Older single-line response marker, kept for pages that use it directly. */
 export const RestResponse = ({returns}) => (
-    <div className="flex mb-4">
-        <div className="flex items-start justify-between bg-brand-5 text-brand">
-            <div className="px-2 py-1 font-bold tracking-wide uppercase bg-brand-30 dark:bg-brand-80 text-white">Returns</div>
-            <div className="px-2 py-1 dark:text-white">{returns}</div>
-        </div>
+    <div className="fp-api__response">
+        <div className="fp-api__code">Returns</div>
+        <div className="fp-api__response-body">{returns}</div>
     </div>
 );
 
@@ -315,8 +312,8 @@ export const RestSecurity = ({spec, requirements}) => {
         if (anonymous) text += ', or none';
     }
 
-    return <div className="text-sm mb-3">
-        <span className="font-bold uppercase tracking-wide">Authentication: </span>
+    return <div className="fp-api__auth">
+        <span className="fp-api__section-title">Authentication: </span>
         <span>{text}</span>
     </div>;
 };

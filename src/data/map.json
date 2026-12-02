@@ -1,0 +1,361 @@
+{
+  "edges": [
+    {
+      "id": "e1",
+      "d": "M110 175 H150",
+      "mqtt": false,
+      "start": false,
+      "end": false
+    },
+    {
+      "id": "e2",
+      "d": "M110 385 H150",
+      "mqtt": false,
+      "start": false,
+      "end": false
+    },
+    {
+      "id": "e3",
+      "d": "M300 175 H328 V268 H353",
+      "mqtt": true,
+      "start": true,
+      "end": true
+    },
+    {
+      "id": "e4",
+      "d": "M300 385 H328 V292 H353",
+      "mqtt": true,
+      "start": true,
+      "end": true
+    },
+    {
+      "id": "e5",
+      "d": "M505 272 H563",
+      "mqtt": true,
+      "start": false,
+      "end": true
+    },
+    {
+      "id": "e6",
+      "d": "M640 94 V254",
+      "mqtt": true,
+      "start": false,
+      "end": true
+    },
+    {
+      "id": "e7",
+      "d": "M715 264 H760 V175 H843",
+      "mqtt": true,
+      "start": false,
+      "end": true
+    },
+    {
+      "id": "e8",
+      "d": "M717 282 H843",
+      "mqtt": true,
+      "start": true,
+      "end": true
+    },
+    {
+      "id": "e10",
+      "d": "M700 304 V385 H843",
+      "mqtt": true,
+      "start": false,
+      "end": true
+    },
+    {
+      "id": "e11",
+      "d": "M430 304 V464",
+      "mqtt": false,
+      "start": false,
+      "end": true
+    },
+    {
+      "id": "e12",
+      "d": "M565 490 H507",
+      "mqtt": false,
+      "start": false,
+      "end": true
+    },
+    {
+      "id": "e13",
+      "d": "M640 304 V464",
+      "mqtt": false,
+      "start": false,
+      "end": true
+    },
+    {
+      "id": "e14",
+      "d": "M1065 378 H997",
+      "mqtt": false,
+      "start": false,
+      "end": true
+    },
+    {
+      "id": "e15",
+      "d": "M1065 490 H1030 V392 H997",
+      "mqtt": false,
+      "start": false,
+      "end": true
+    },
+    {
+      "id": "e16",
+      "d": "M1140 576 V516",
+      "mqtt": false,
+      "start": false,
+      "end": true
+    },
+    {
+      "id": "e18",
+      "d": "M430 94 V256",
+      "mqtt": true,
+      "start": false,
+      "end": false
+    },
+    {
+      "id": "e19",
+      "d": "M300 280 H353",
+      "mqtt": true,
+      "start": true,
+      "end": true
+    }
+  ],
+  "labels": [
+    {
+      "edge": "e5",
+      "x": 498,
+      "y": 238,
+      "text": "Sparkplug B"
+    },
+    {
+      "edge": "e6",
+      "x": 650,
+      "y": 150,
+      "text": "Sparkplug commands"
+    },
+    {
+      "edge": "e7",
+      "x": 768,
+      "y": 210,
+      "text": "births and deaths"
+    },
+    {
+      "edge": "e8",
+      "x": 724,
+      "y": 290,
+      "text": "Sparkplug · UNS JSON"
+    },
+    {
+      "edge": "e10",
+      "x": 718,
+      "y": 366,
+      "text": "Sparkplug and UNS"
+    },
+    {
+      "edge": "e11",
+      "x": 440,
+      "y": 372,
+      "text": "configuration"
+    },
+    {
+      "edge": "e12",
+      "x": 400,
+      "y": 522,
+      "text": "principals and groups"
+    },
+    {
+      "edge": "e13",
+      "x": 650,
+      "y": 404,
+      "text": "permissions"
+    },
+    {
+      "edge": "e14",
+      "x": 1010,
+      "y": 360,
+      "text": "history"
+    },
+    {
+      "edge": "e15",
+      "x": 980,
+      "y": 434,
+      "text": "history"
+    },
+    {
+      "edge": "e16",
+      "x": 1150,
+      "y": 538,
+      "text": "HTTP APIs"
+    },
+    {
+      "edge": "e18",
+      "x": 440,
+      "y": 168,
+      "text": "tickets"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "m1",
+      "x": 10,
+      "y": 151,
+      "kind": "ext",
+      "label": "Machine",
+      "button": false,
+      "w": 100
+    },
+    {
+      "id": "m2",
+      "x": 10,
+      "y": 361,
+      "kind": "ext",
+      "label": "Machine",
+      "button": false,
+      "w": 100
+    },
+    {
+      "id": "opc",
+      "x": 150,
+      "y": 151,
+      "kind": "edge",
+      "label": "OPC UA driver",
+      "button": false,
+      "w": 150
+    },
+    {
+      "id": "mod",
+      "x": 150,
+      "y": 361,
+      "kind": "edge",
+      "label": "Modbus driver",
+      "button": false,
+      "w": 150
+    },
+    {
+      "id": "more",
+      "x": 150,
+      "y": 256,
+      "kind": "more",
+      "label": "+ more drivers",
+      "button": false,
+      "w": 150
+    },
+    {
+      "id": "app",
+      "x": 1065,
+      "y": 576,
+      "kind": "ext",
+      "label": "Application",
+      "button": false,
+      "w": 150
+    },
+    {
+      "id": "edge",
+      "x": 355,
+      "y": 256,
+      "kind": "edge",
+      "label": "Edge Agent",
+      "button": true,
+      "w": 150
+    },
+    {
+      "id": "identity",
+      "x": 355,
+      "y": 46,
+      "kind": "central",
+      "label": "Identity",
+      "button": true,
+      "w": 150
+    },
+    {
+      "id": "cs",
+      "x": 355,
+      "y": 466,
+      "kind": "central",
+      "label": "Configuration Store",
+      "button": true,
+      "w": 150
+    },
+    {
+      "id": "ce",
+      "x": 565,
+      "y": 46,
+      "kind": "central",
+      "label": "Command Escalation",
+      "button": true,
+      "w": 150
+    },
+    {
+      "id": "mqtt",
+      "x": 565,
+      "y": 256,
+      "kind": "broker",
+      "label": "MQTT broker",
+      "button": true,
+      "w": 150
+    },
+    {
+      "id": "auth",
+      "x": 565,
+      "y": 466,
+      "kind": "central",
+      "label": "Auth",
+      "button": true,
+      "w": 150
+    },
+    {
+      "id": "dir",
+      "x": 845,
+      "y": 151,
+      "kind": "central",
+      "label": "Directory",
+      "button": true,
+      "w": 150
+    },
+    {
+      "id": "uns",
+      "x": 845,
+      "y": 256,
+      "kind": "central",
+      "label": "UNS ingester",
+      "button": true,
+      "w": 150
+    },
+    {
+      "id": "hist",
+      "x": 845,
+      "y": 361,
+      "kind": "central",
+      "label": "Historian",
+      "button": true,
+      "w": 150
+    },
+    {
+      "id": "files",
+      "x": 1065,
+      "y": 256,
+      "kind": "consume",
+      "label": "Files",
+      "button": true,
+      "w": 150
+    },
+    {
+      "id": "da",
+      "x": 1065,
+      "y": 361,
+      "kind": "consume",
+      "label": "Data Access",
+      "button": true,
+      "w": 150
+    },
+    {
+      "id": "i3x",
+      "x": 1065,
+      "y": 466,
+      "kind": "consume",
+      "label": "i3X",
+      "button": true,
+      "w": 150
+    }
+  ]
+}
