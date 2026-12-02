@@ -1,0 +1,359 @@
+---
+title: Configuration Store
+sidebar_label: Configuration Store
+description: The Factory+ service that holds the object model and a JSON configuration entry for each application and object.
+---
+
+import useBaseUrl from "@docusaurus/useBaseUrl";
+import OpenAPISpecRenderer from "@site/src/components/OpenAPISpecRenderer";
+import { OpenSourceExample } from "@site/src/components/OpenSourceExample";
+import { WellKnownUUID } from "@site/src/components/WellKnownUUID";
+import { Permission } from "@site/src/components/PermissionUtils";
+
+<CentralCluster hilite="configuration-store" />
+
+<OpenSourceExample path="acs-configdb" title="ACS ConfigDB" />
+
+The Configuration Store is the central place where Factory+ keeps information about things, rather than live data from them. It is often called the ConfigDB.
+
+A Sparkplug birth certificate could carry a device's name, its location or the settings an Edge Agent needs. Every birth would then grow with each new piece of metadata, and every consumer would have to parse births to find it. Instead, any application can store a JSON document about any object in the Configuration Store. Any other application with permission can read it. Metadata is therefore written once and shared, and no application keeps its own copy.
+
+The store has two jobs. It holds the [object model](/docs/data/object-model), which records every Factory+ UUID with its rank, classes and owner. It also holds **config entries**, which are JSON documents keyed by an application UUID and an object UUID. Because other services depend on both, the Configuration Store is one of the core services every Factory+ installation needs.
+
+This page states the service's requirements in RFC 2119 terms, as described in the [service specification](/docs/services/specification#requirement-keywords). A Configuration Store MUST meet the common requirements in the service specification as well as the ones here.
+
+## Data model
+
+### Objects
+
+Every object is a UUID registered in the store with a rank, a primary class, an owner and a deleted flag. The [object model](/docs/data/object-model) defines these and the rules for classes, membership and subclasses. The store MUST enforce those rules on every change.
+
+### Applications and config entries
+
+An **application** is a UUID that names one kind of configuration, such as General Information or Edge Agent configuration. The General Information application holds human-readable names. The Edge Agent configuration application holds each Edge Agent's settings. Despite the name, an application does not have to belong to one piece of software. Many applications are read by several services.
+
+A **config entry** is a JSON value stored under an (application, object) pair. There is at most one entry for each (application, object) pair. An entry can be any JSON value, but most applications store a JSON object.
+
+The application UUID and the object UUID MUST both be registered objects before an entry can be written. If either is not registered, the store MUST refuse with 404. The application SHOULD be a member of the class _Application_ (`d319bd87-f42b-4b66-be4f-f82ff48b93f0`).
+
+An application can hold an entry about itself, keyed by its own UUID as the object. That entry is the usual place for settings that apply to the application as a whole.
+
+### Registration entries
+
+Each object's rank, primary class, owner and deleted flag are visible as a config entry of the Object Registration application (`cb40bed5-49ad-4443-a7f5-08c75009da8f`).
+
+```json
+{
+    "uuid": "3f0c2d2e-5b1a-4c55-9a39-0e7f1c9b6a10",
+    "rank": 0,
+    "class": "18773d6d-a70d-443a-b29a-3f1583195290",
+    "owner": "091e796a-65c0-4080-adff-c3ce01a65b2e",
+    "deleted": false,
+    "strict": true
+}
+```
+
+The store creates this entry when the object is registered. To change an object's primary class, rank, owner or deleted flag, a client writes to the entry with PUT or PATCH. The store applies the change to the object model or refuses it. The [Registration](/docs/data/object-model#registration) section of the object model page lists which changes are allowed.
+
+- A change to `uuid`, or any other change the model does not allow, gets 409.
+- An owner change without the right permissions gets 403.
+- A DELETE on a Registration entry gets 405, because the entry goes away only when its object is deleted.
+
+## Config schemas
+
+A JSON Schema can constrain an application's entries. The schema for application _A_ is itself a config entry. It is stored under the Application config schema application (`dbd8a535-52ba-4f6e-b4f8-9b71aefe09d3`) with _A_ as the object. To set the schema for _A_, a client writes `/v2/app/dbd8a535-52ba-4f6e-b4f8-9b71aefe09d3/object/A`. That write needs Write config on the Application config schema application.
+
+Config schemas MUST use JSON Schema draft 2020-12. A schema SHOULD set `$id` to `urn:uuid:` followed by the application UUID. Each schema SHOULD have a `title` and a `description`, and each property SHOULD have a `description`, because editing tools use these to build forms.
+
+Objects in a schema SHOULD set `"additionalProperties": false`. Without it the schema accepts any extra property. Extending the schema later without invalidating existing entries then becomes much harder.
+
+```json
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "urn:uuid:64a8bfa9-7772-45c4-9d1a-9e6290690957",
+    "title": "Device general information",
+    "description": "Human-readable information for display in UIs.",
+    "type": "object",
+    "required": ["name"],
+    "additionalProperties": false,
+    "properties": {
+        "name": {
+            "description": "A human-readable name for this object.",
+            "type": "string"
+        }
+    }
+}
+```
+
+When a schema is written, the store MUST check it before accepting it.
+
+- If the schema cannot be compiled, the store MUST refuse it with 422.
+- If any existing entry of the application does not validate against the new schema, the store MUST refuse it with 409 and leave the old schema in place. The invalid entries have to be fixed or removed before the schema can be written.
+
+Once a schema is in place, every PUT or PATCH to that application's entries MUST validate against it. The store MUST refuse an invalid value with 422. Deleting the schema entry removes the constraint.
+
+The schemas on this page constrain configuration. They are separate from the Sparkplug device [schemas](/docs/data/schemas), which describe the metrics a device publishes.
+
+## Applications with server-side rules
+
+Some applications carry rules that a JSON Schema cannot express. The store handles these specially.
+
+| Application | UUID | Rule |
+|---|---|---|
+| Object Registration | `cb40bed5-49ad-4443-a7f5-08c75009da8f` | Writes change the object model, as described above. |
+| Application config schema | `dbd8a535-52ba-4f6e-b4f8-9b71aefe09d3` | Writes compile the schema and check existing entries (422 or 409). |
+
+A Configuration Store MAY also check the rules of other framework applications when their entries are written. It MUST refuse an entry that breaks such a rule with 422. Two framework applications have rules of this kind.
+
+- **ISA-95 placement** (`f9345c57-14e3-4027-b76d-2b0b67eb8fed`). The `node` must be a node of the [ISA-95 vocabulary](/docs/data/isa95) with an unbroken chain up to its Enterprise.
+- **[Engineering unit](/docs/data/engineering-units)** (`8cd3bb74-c07f-46ed-8422-3d714c945cce`). The `code` must be a UNECE unit code. The object's UUID must be the version 5 UUID that Factory+ derives from that code. No symbol or alias may already mean another unit.
+
+## HTTP API
+
+The current interface is under `/v2`. All requests MUST be authenticated as described in [Authentication](/docs/identity/authentication). Request and response bodies are JSON.
+
+These rules apply to every `/v2` endpoint.
+
+- A path segment that must be a UUID but is not a valid one gets 410.
+- A caller without the permission an operation needs gets 403.
+- Every permission check names a target. A grant whose target is the Wildcard UUID (`00000000-0000-0000-0000-000000000000`) also satisfies it. [Authorisation](/docs/identity/authorisation) describes how grants on groups and classes expand into targets.
+
+The full request and response details are in the [OpenAPI specification](#specification) at the end of this page.
+
+### Objects
+
+| Method and path | Does | Permission (target) |
+|---|---|---|
+| `GET /v2/object` | Lists every registered object UUID. | List objects (Wildcard) |
+| `GET /v2/object/rank` | Lists the rank superclasses, lowest first. | List objects (Wildcard) |
+| `POST /v2/object` | Registers an object, or re-registers an existing one. | Create object or Create specific object (the class) |
+| `DELETE /v2/object/{object}` | Deletes an object permanently. | Delete object (the object) |
+
+#### Registering objects
+
+To register an object, a client sends a JSON body to `POST /v2/object`.
+
+| Field | Required | Meaning |
+|---|---|---|
+| `class` | Yes | The primary class. The new object's rank is one below the rank of this class. |
+| `uuid` | No | The UUID to register. Omit it to have the store create a random UUID. |
+| `owner` | No | The owning principal, or _Unowned_. Defaults to the caller. |
+
+The body MUST NOT contain `rank`. The rank always follows from the class, and a body with `rank` gets 422.
+
+- Creating an object with a store-chosen UUID needs Create object on the class.
+- Registering a UUID chosen by the client needs Create specific object on the class.
+- Naming an owner other than yourself or _Unowned_ also needs Give to on that owner.
+
+The new object becomes a direct member of its class. A new class also becomes a direct subclass of its rank superclass. The response is 201 with the object's Registration entry. If the class or the owner is not a registered object, the response is 409. If the store cannot work out the caller's principal UUID to use as the default owner, the response is 503.
+
+If `uuid` names an object that already exists, the store applies the body to that object's Registration entry with `deleted` set to `false`. The response is 200 with the entry. A client can register a UUID it needs without first checking whether it exists. Re-registering a soft-deleted object undeletes it.
+
+`owner` defaults to the caller. A re-registration that leaves out `owner` therefore asks for ownership of the object. Unless the caller already owns the object, that needs Take from on its current owner. Clients that re-register objects owned by someone else SHOULD name the current owner.
+
+#### Deleting objects
+
+The normal way to retire an object is a soft delete. A client sets `deleted` to `true` in the object's Registration entry with a PATCH. The object keeps its UUID, its classes and its config. Nothing else breaks, and the UUID is never reused.
+
+`DELETE /v2/object/{object}` removes the object and every config entry about it, under any application. The store MUST refuse with 409 if any of these hold:
+
+- the object has direct members
+- the object has direct subclasses
+- the object is an application with entries stored under it
+
+The 409 body is a JSON array of the UUIDs in the way.
+
+The store MUST refuse with 405 to delete an object it depends on to work, such as the _Rank 1 class_, _Application_ and _Special UUIDs_ classes, the Object Registration and Application config schema applications, and the Wildcard and Unowned objects.
+
+Clients SHOULD prefer a soft delete, because another system may still hold the UUID.
+
+### Classes
+
+| Method and path | Does | Permission (target) |
+|---|---|---|
+| `GET /v2/class/{class}` | Returns `{"members": [...], "subclasses": [...]}` for the class. | Read members and Read subclasses (the class) |
+| `GET /v2/class/{class}/member` | Lists all members, direct or derived. | Read members (the class) |
+| `GET /v2/class/{class}/member/{object}` | 204 if the object is a member, 404 if not. | Read members (the class) |
+| `GET /v2/class/{class}/subclass` | Lists all subclasses, direct or derived, including the class itself. | Read subclasses (the class) |
+| `GET /v2/class/{class}/subclass/{object}` | 204 if the object is a subclass, 404 if not. | Read subclasses (the class) |
+| `GET /v2/class/{class}/direct/member` | Lists the direct members only. | Write members (the class) |
+| `GET /v2/class/{class}/direct/member/{object}` | 204 if the object is a direct member. | Write members (the class) |
+| `PUT /v2/class/{class}/direct/member/{object}` | Adds a direct membership. | Write members (the class) and Write memberships (the object) |
+| `DELETE /v2/class/{class}/direct/member/{object}` | Removes a direct membership. | Write members (the class) and Write memberships (the object) |
+| `GET /v2/class/{class}/direct/subclass` | Lists the direct subclasses only. | Write subclasses (the class) |
+| `GET /v2/class/{class}/direct/subclass/{object}` | 204 if the object is a direct subclass. | Write subclasses (the class) |
+| `PUT /v2/class/{class}/direct/subclass/{object}` | Adds a direct subclass relation. | Write subclasses (the class) and Write superclasses (the object) |
+| `DELETE /v2/class/{class}/direct/subclass/{object}` | Removes a direct subclass relation. | Write subclasses (the class) and Write superclasses (the object) |
+
+Reading direct relations needs the write permission, because direct relations are editing information. Read-only clients should work only with the derived relations described under [Direct and derived relations](/docs/data/object-model#direct-and-derived-relations).
+
+A lookup on a class that is not registered gets 404. A PUT or DELETE on a direct relation gets 204 on success, 404 if either UUID is not registered, and 409 if the change breaks a rule of the object model. These rules give 409.
+
+- A member must be exactly one rank below its class.
+- A subclass must have the same rank as its superclass, and an individual cannot be a subclass.
+- A direct membership cannot be removed if the object would then no longer be a member, direct or derived, of its primary class.
+
+Adding a membership or subclass relation that already exists succeeds.
+
+When a direct subclass relation is added, the store removes any direct superclass of the object that the new superclass already implies. When the last direct superclass of a class is removed, the class becomes a direct subclass of its rank superclass again.
+
+### Config entries
+
+| Method and path | Does | Permission (target) |
+|---|---|---|
+| `GET /v2/app/{app}/object` | Lists the objects that have an entry for the application. | Read config (the application) |
+| `GET /v2/app/{app}/class/{class}` | Lists the members of the class (direct or derived) that have an entry for the application. | Read config (the application) |
+| `GET /v2/app/{app}/object/{object}` | Reads an entry. | Read config (the application) |
+| `PUT /v2/app/{app}/object/{object}` | Creates or replaces an entry. | Write config (the application) |
+| `PATCH /v2/app/{app}/object/{object}` | Updates an entry with a JSON merge-patch. | Read config and Write config (the application) |
+| `DELETE /v2/app/{app}/object/{object}` | Deletes an entry. | Write config (the application) |
+
+Permissions on config are granted per application, not per object. A principal that can read an application can read every entry it holds.
+
+If the application or the class is not a registered object, the list endpoints return 404. If it is registered but has no entries, they return an empty list.
+
+A GET returns the stored value with status 200, or 404 if there is no entry. A PUT returns 201 when it creates an entry and 204 when it replaces one. A PUT whose body equals the stored value succeeds with 204 and changes nothing. A DELETE returns 204, or 404 if there was no entry, and leaves the object registered.
+
+#### ETags and conditional requests
+
+Every entry has a strong ETag. The ETag changes whenever the stored value changes and stays the same when it does not. A GET returns it in the `ETag` header. Because ETags are opaque strings, clients MUST NOT read meaning into their contents.
+
+- A GET with `If-None-Match` set to the current ETag gets 304 with no body. This lets a client poll cheaply.
+- A PUT, PATCH or DELETE with `If-Match` proceeds only if the entry's current ETag matches. Otherwise it gets 412. This stops two clients overwriting each other's changes.
+- A PUT with `If-None-Match: *` proceeds only if there is no entry yet. Otherwise it gets 412. It creates an entry without overwriting one.
+- A header that cannot be parsed gets 400.
+
+A PUT response carries no ETag, because the store may normalise the JSON it stores and the stored bytes need not match the request bytes. A client that needs the new ETag reads the entry again.
+
+#### Merge-patch
+
+`PATCH /v2/app/{app}/object/{object}` applies the body as an [RFC 7396](https://www.rfc-editor.org/rfc/rfc7396) JSON merge-patch. The patch changes only the properties it names. It removes any property it sets to `null`.
+
+The request MUST use `Content-Type: application/merge-patch+json`. The store MUST refuse any other type with 415. The result is validated and stored exactly as a PUT would be, and the response is 204.
+
+Because a merge-patch replaces any value that is not a JSON object whole, the store MUST refuse with 409 to patch an entry that is an array, string, number or boolean. If there is no entry yet, the patch is applied to an empty value. The patch itself therefore becomes the new entry.
+
+For example, to set the location of an object and remove its photo, a client sends:
+
+```http
+PATCH /v2/app/64a8bfa9-7772-45c4-9d1a-9e6290690957/object/3f0c2d2e-5b1a-4c55-9a39-0e7f1c9b6a10 HTTP/1.1
+Content-Type: application/merge-patch+json
+If-Match: "8b5a4e1c-3d2f-4a6b-9c0d-1e2f3a4b5c6d"
+
+{"location": "Bay 4", "photo": null}
+```
+
+The `name` and `contact` properties of the existing entry are left as they were.
+
+## Change notification
+
+Clients follow changes through the standard [notify/v2](/docs/services/notify) WebSocket at `/notify/v2`. It sends the new content of a resource each time it changes, and the client does not have to poll. A Configuration Store MUST support these subscriptions.
+
+| Method | URL | Follows |
+|---|---|---|
+| WATCH | `v2/app/{app}/object/{object}` | One entry. Each update carries the value and its `etag` header. |
+| WATCH | `v2/app/{app}/object/` | The list of objects with an entry for the application. |
+| SEARCH | `v2/app/{app}/object/` | Every entry of the application, one child per object UUID. A `filter` selects entries by merge-patch matching. |
+| SEARCH | `v2/app/{app}/etag/` | The ETag of every entry of the application, one child per object UUID. |
+| WATCH | `v2/class/{class}/member/` | All members of the class. |
+| WATCH | `v2/class/{class}/subclass/` | All subclasses of the class. |
+| WATCH | `v2/class/{class}/direct/member/` | The direct members of the class. |
+| WATCH | `v2/class/{class}/direct/subclass/` | The direct subclasses of the class. |
+
+Each subscription needs the same permission as the matching GET.
+
+The ETag search has no plain HTTP equivalent. With it, a client keeps a whole application in step at a few bytes per entry. The client then fetches only the entries whose ETag has changed.
+
+A Configuration Store MAY also accept the deprecated `v1/app/...` forms of the three application subscriptions. They behave the same as the `v2` forms.
+
+:::warning[Deprecated]
+The Sparkplug `Last_Changed/Application` metric (change-notify version 0), which publishes the UUID of an application whose entries changed, is deprecated. New clients MUST use notify/v2.
+:::
+
+## Deprecated v1 interface
+
+The `/v1` paths are a deprecated compatibility layer for clients written before `/v2`. Most of them forward to a `/v2` path and behave exactly like it.
+
+| v1 path | Forwards to |
+|---|---|
+| `/v1/app` | `/v2/class/d319bd87-f42b-4b66-be4f-f82ff48b93f0/member` |
+| `/v1/app/{app}/config` | `/v2/app/{app}/object/{app}` |
+| `/v1/app/{app}/config-schema` | `/v2/app/dbd8a535-52ba-4f6e-b4f8-9b71aefe09d3/object/{app}` |
+| `/v1/app/{app}/object` | `/v2/app/{app}/object` |
+| `/v1/app/{app}/device`, `/schema`, `/app` | `/v2/app/{app}/class/{class}` for the Sparkplug Device, Schema or Application class |
+| `/v1/app/{app}/object/{object}`, and the same with `device`, `schema` or `app` in place of `object` | `/v2/app/{app}/object/{object}` |
+| `/v1/app/{app}/class/{class}` | `/v2/app/{app}/class/{class}` |
+| `/v1/class` | `/v2/class/04a1c90d-2295-4cbe-b33a-74eded62cbf1/member` |
+| `/v1/class/{class}` | `/v2/class/{class}/member` |
+| `/v1/object` | `/v2/object` |
+| `/v1/object/{object}` | `/v2/object/{object}` |
+
+Two v1 endpoints have no v2 equivalent. `GET /v1/app/{app}/search` and `GET /v1/app/{app}/class/{class}/search` search an application's entries by property value. Each query parameter is a filter or a selector.
+
+- A filter is `path=value`. The `path` is a dotted property path. The `value` is a JSON scalar, or `undefined` to match a missing property.
+- A selector is `@name=path`. It adds the value at `path` to the results.
+
+Without selectors, the response is an array of matching object UUIDs. With selectors, it is an object mapping each matching UUID to its selected values. A notify/v2 SEARCH with a `filter` is the supported replacement.
+
+The v1 endpoints for registering applications (`POST /v1/app`, `GET /v1/app/{app}`) and for v1 dumps are no longer available. Applications are registered as ordinary objects of the class _Application_ with `POST /v2/object`.
+
+## Bulk loading
+
+A Configuration Store MAY offer a way to load many objects, relations and entries in one request, for example to set up a new installation. The format and the permissions it needs are implementation-defined. Clients that want to work with any Configuration Store MUST use the API on this page.
+
+## Well-known UUIDs
+
+### Service
+
+<WellKnownUUID type="Service" name="Configuration Store" uuid="af15f175-78a0-4e05-97c0-2a0bb82b9f3b" description="The service function UUID. Clients find the Configuration Store by looking up this UUID in the Directory." />
+
+A Configuration Store that implements this page MUST report the service UUID above and version `2.0.0` in its `/ping` response, as described under [Ping](/docs/services/specification#ping).
+
+### Classes
+
+<WellKnownUUID type="Class" name="Application" uuid="d319bd87-f42b-4b66-be4f-f82ff48b93f0" description="Every application. A rank 2 class, so each application is a rank 1 class." />
+<WellKnownUUID type="Class" name="Sparkplug Device" uuid="18773d6d-a70d-443a-b29a-3f1583195290" description="Every Sparkplug Device. The device's object UUID is its Instance_UUID." />
+<WellKnownUUID type="Class" name="Metric schema" uuid="83ee28d4-023e-4c2c-ab86-12c24e86372c" description="Every Sparkplug device schema, identified by its Schema_UUID." />
+<WellKnownUUID type="Class" name="Service function" uuid="265d481f-87a7-4f93-8fc6-53fa64dc11bb" description="Every service function UUID, such as the Configuration Store's own." />
+<WellKnownUUID type="Class" name="Special UUIDs" uuid="ddb132e4-5cdd-49c8-b9b1-2f35879eab6d" description="UUIDs with a special meaning, such as Wildcard and Unowned." />
+
+The rank superclasses and the Wildcard and Unowned objects are listed on the [object model](/docs/data/object-model#well-known-uuids) page.
+
+### Applications
+
+<WellKnownUUID type="Application" name="Object Registration" uuid="cb40bed5-49ad-4443-a7f5-08c75009da8f" description="Each object's uuid, rank, primary class, owner and deleted flag. Writes change the object model." />
+<WellKnownUUID type="Application" name="Application config schema" uuid="dbd8a535-52ba-4f6e-b4f8-9b71aefe09d3" description="The JSON Schema for each application's entries, keyed by the application UUID." />
+<WellKnownUUID type="Application" name="General Information" uuid="64a8bfa9-7772-45c4-9d1a-9e6290690957" description="A required name, and optional location, photo and contacts, for any object." />
+<WellKnownUUID type="Application" name="Sparkplug Address" uuid="8e32801b-f35a-4cbf-a5c3-2af64d3debd7" description="The Sparkplug group_id, node_id and optional device_id of a principal or device." />
+
+### Permissions
+
+The Configuration Store checks these permissions. They are members of the Configuration Store permission group.
+
+<Permission type="Permission Group" name="Configuration Store" uuid="c43c7157-a50b-4d2a-ac1a-86ff8e8e88c1" description="The group containing every Configuration Store permission." />
+<Permission name="Read config" uuid="4a339562-cd57-408d-9d1a-6529a383ea4b" description="Read every entry of the target application." />
+<Permission name="Write config" uuid="6c799ccb-d2ad-4715-a2a7-3c8728d6c0bf" description="Create, replace and delete entries of the target application." />
+<Permission name="List objects" uuid="6b4d73ea-50f1-11f0-9333-132037a152a5" description="List every registered object and the rank superclasses. Granted on the Wildcard." />
+<Permission name="Create object" uuid="ae09e2ba-50ef-11f0-ac03-1f9f5e6548be" description="Create objects with a store-chosen UUID in the target class." />
+<Permission name="Create specific object" uuid="e3491b9c-50f1-11f0-8e16-e75c8f93227b" description="Register a client-chosen UUID in the target class." />
+<Permission name="Read members" uuid="d4fd61da-50ef-11f0-ad24-335234e4c8a2" description="Read the members of the target class." />
+<Permission name="Write members" uuid="c2759f6e-50ef-11f0-8730-ef0ba0514a0e" description="Add or remove direct members of the target class, and read its direct members." />
+<Permission name="Write memberships" uuid="e08d89bc-50ef-11f0-8352-83e3d3d35028" description="Add the target object to, or remove it from, a class." />
+<Permission name="Read subclasses" uuid="e6bb9978-50ef-11f0-b3c2-b79b9f64d2ff" description="Read the subclasses of the target class." />
+<Permission name="Write subclasses" uuid="ed11bd2a-50ef-11f0-9f85-df13a1dff9e6" description="Add or remove direct subclasses of the target class, and read its direct subclasses." />
+<Permission name="Write superclasses" uuid="fb8e5048-50ef-11f0-91c5-7fd3cb373fbb" description="Make the target class a subclass of another class, or remove that relation." />
+<Permission name="Delete object" uuid="6957174b-7b08-45ca-ac5c-c03ab6928a6e" description="Permanently delete the target object." />
+<Permission name="Give to" uuid="4eaab346-4d1e-11f0-800e-dfdc061c6a63" description="Hand ownership of objects to the target principal." />
+<Permission name="Take from" uuid="6ad67652-5009-11f0-9404-73b79124c3d5" description="Take ownership of objects away from the target principal." />
+<Permission name="Manage application schema" uuid="95c7cbcb-ce60-49ed-aa81-2fe3eec4559d" status="deprecated" description="Obsolete. Config schemas are written with Write config on the Application config schema application." />
+
+Because the class permissions are fine-grained, an installation will usually group them into [composite permissions](/docs/identity/authorisation#composite-permissions) for common roles, such as one that covers all object and class management.
+
+## Specification
+
+<OpenAPISpecRenderer url={useBaseUrl('/spec/configuration-store.yaml')} text={'the Configuration Store'} />
+
+:::note[In ACS]
+ACS implements the Configuration Store as the ACS ConfigDB service, which stores the object model and entries in PostgreSQL and also serves the deprecated v1 interface.
+:::
+

@@ -1,363 +1,469 @@
-openapi: 3.0.0
+openapi: 3.1.0
 
 info:
-    title: Factory+ / AMRC Connectivity Stack (ACS) Directory component
-    version: 1.0.0
-    description: This service allows clients to search for devices across Factory+
+    title: Factory+ Directory
+    version: 1.1.0
+    description: >
+        The Directory indexes the Sparkplug birth certificates published
+        on a Factory+ MQTT namespace and records where each service can
+        be reached. Clients use it to find a device by its UUID or its
+        Sparkplug address, to find the devices that use a schema, to
+        find the URL of a service, and to read the alerts and links that
+        devices publish. Every request must be authenticated. Device,
+        address, schema and service lookups are open to any
+        authenticated principal. Alert and link lookups are filtered by
+        the caller's Directory permissions.
 
 servers:
-    -   url: /v1
-        description: Directory API v1
+    -   url: /
+        description: >
+            Paths are relative to the Directory's service URL, which may
+            include a path prefix.
 
 security:
     - basic: []
-    - gssapi: []
-    - token: []
+    - negotiate: []
+    - bearer: []
 
 paths:
-    /search:
+    /ping:
         get:
-            summary: Search for devices known to the system.
-            operationId: search
+            summary: Check the service is reachable and the credentials are valid.
+            description: >
+                Returns the standard Factory+ ping response. Any
+                authenticated principal may call it. A request with no
+                valid credentials gets 401.
             responses:
                 "200":
-                    description: List of matching devices.
+                    description: The ping response.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/ping" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "503": { $ref: "#/components/responses/unavailable" }
+
+    /token:
+        post:
+            summary: Get a bearer token for this service.
+            description: >
+                Issues an opaque bearer token for the authenticated
+                caller. The token is valid only on this service, until
+                the expiry time it is returned with.
+            responses:
+                "200":
+                    description: A new token.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/token" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "503": { $ref: "#/components/responses/unavailable" }
+
+    /v1/search:
+        get:
+            summary: List the records of every known device.
+            description: >
+                Returns the full record of every device the Directory
+                knows, online or offline. Query parameters are reserved
+                for filtering, which is not yet defined, so a client
+                must not rely on them to narrow the result.
+            responses:
+                "200":
+                    description: The device records, in no particular order.
                     content:
                         application/json:
                             schema: { $ref: "#/components/schemas/device-list" }
-                "401": { description: "Unauthorised" }
-                "403": { description: "Forbidden" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
 
-    /address:
+    /v1/address:
         get:
-            summary: Get information about the known Sparkplug Group-IDs.
+            summary: List the Sparkplug Group IDs that have been seen.
             responses:
                 "200":
-                    description: Sparkplug Group-IDs.
+                    description: >
+                        An address record for the root of the namespace.
+                        `address` is the empty string and `children`
+                        lists every Group ID.
                     content:
                         application/json:
                             schema: { $ref: "#/components/schemas/address-info" }
-    /address/{group}:
-        parameters:
-            -   name: group
-                in: path
-                required: true
-                schema: { $ref: "#/components/schemas/sparkplug-name" }
-        get:
-            summary: Get information about Nodes in a given Group.
-            responses:
-                "200":
-                    description: Sparkplug Node-IDs.
-                    content:
-                        application/json:
-                            schema: { $ref: "#/components/schemas/address-info" }
-    /address/{group}/{node}:
-        parameters:
-            -   name: group
-                in: path
-                required: true
-                schema: { $ref: "#/components/schemas/sparkplug-name" }
-            -   name: node
-                in: path
-                required: true
-                schema: { $ref: "#/components/schemas/sparkplug-name" }
-        get:
-            summary: Get information about Devices under a given Node.
-            responses:
-                "200":
-                    description: Information about a Sparkplug Node.
-                    content:
-                        application/json:
-                            schema: { $ref: "#/components/schemas/address-info" }
-    /address/{group}/{node}/{device}:
-        parameters:
-            -   name: group
-                in: path
-                required: true
-                schema: { $ref: "#/components/schemas/sparkplug-name" }
-            -   name: node
-                in: path
-                required: true
-                schema: { $ref: "#/components/schemas/sparkplug-name" }
-            -   name: device
-                in: path
-                required: true
-                schema: { $ref: "#/components/schemas/sparkplug-name" }
-        get:
-            summary: Get information about a particular Device.
-            responses:
-                "200":
-                    description: Information about a Sparkplug Device.
-                    content:
-                        application/json:
-                            schema: { $ref: "#/components/schemas/address-info" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
 
-    /alert:
-        get:
-            summary: >
-                List all known alerts. 
-            responses:
-                "200":
-                    description: Information about available alerts.
-                    content:
-                        application/json:
-                            schema: { $ref: "#/components/schemas/alert-list" }
-    /alert/active:
-        get:
-            summary: List all currently active alerts.
-            responses:
-                "200":
-                    description: Information about active alerts.
-                    content:
-                        application/json:
-                            schema: { $ref: "#/components/schemas/alert-list" }
-    /alert/type/{type}:
+    /v1/address/{group}:
         parameters:
-            - { $ref: "#/components/parameters/alert-type" }
+            - { $ref: "#/components/parameters/group" }
         get:
-            summary: List all alerts of the given type.
+            summary: List the Edge Nodes seen in a Sparkplug group.
             responses:
                 "200":
-                    description: Active alerts.
+                    description: >
+                        An address record for the group. `children`
+                        lists the Node IDs of every Edge Node that has
+                        published a node birth in the group.
                     content:
                         application/json:
-                            schema: { $ref: "#/components/schemas/alert-list" }
-    /alert/type/{type}/active:
-        parameters:
-            - { $ref: "#/components/parameters/alert-type" }
-        get:
-            summary: List all active alerts of the given type.
-            responses:
-                "200":
-                    description: Active alerts of the given type.
-                    content:
-                        application/json:
-                            schema: { $ref: "#/components/schemas/alert-list" }
-    /alert/{alert}:
-        parameters:
-            - { $ref: "#/components/parameters/alert" }
-        get:
-            summary: Return the status of a particular alert.
-            responses:
-                "200":
-                    description: Status of the given alert.
-                    content:
-                        application/json:
-                            schema: { $ref: "#/components/schemas/alert" }
+                            schema: { $ref: "#/components/schemas/address-info" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "404":
+                    description: No Edge Node has been seen in this group.
 
-    /device:
+    /v1/address/{group}/{node}:
+        parameters:
+            - { $ref: "#/components/parameters/group" }
+            - { $ref: "#/components/parameters/node" }
         get:
-            summary: List all known devices.
+            summary: Look up an Edge Node by its Sparkplug address.
             responses:
                 "200":
-                    description: A list of all known device UUIDs.
+                    description: >
+                        An address record for the Edge Node. `uuid` is
+                        the UUID of the device that most recently
+                        published a node birth on this address.
+                        `children` lists the Device IDs seen under the
+                        node, and is left out when there are none.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/address-info" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "404":
+                    description: No node birth has been seen on this address.
+
+    /v1/address/{group}/{node}/{device}:
+        parameters:
+            - { $ref: "#/components/parameters/group" }
+            - { $ref: "#/components/parameters/node" }
+            - { $ref: "#/components/parameters/sparkplug-device" }
+        get:
+            summary: Look up a Sparkplug Device by its address.
+            responses:
+                "200":
+                    description: >
+                        An address record for the Device. `uuid` is the
+                        UUID of the device that most recently published
+                        a device birth on this address. There is no
+                        `children` key.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/address-info" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "404":
+                    description: No device birth has been seen on this address.
+
+    /v1/device:
+        get:
+            summary: List the UUIDs of every known device.
+            responses:
+                "200":
+                    description: Device UUIDs, in no particular order.
                     content:
                         application/json:
                             schema: { $ref: "#/components/schemas/uuid-list" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
 
-    /device/{device}:
+    /v1/device/{device}:
+        parameters:
+            - { $ref: "#/components/parameters/device" }
         get:
-            summary: Get information about a particular device.
-            operationId: device
-            parameters:
-                -   { $ref: "#/components/parameters/device" }
+            summary: Get the current record for a device.
             responses:
                 "200":
-                    description: Information about the device.
+                    description: The device record.
                     content:
                         application/json:
                             schema: { $ref: "#/components/schemas/device" }
-                "401": { description: "Unauthorised" }
-                "403": { description: "Forbidden" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "410": { $ref: "#/components/responses/bad-uuid" }
+                "404":
+                    description: The Directory has no record of this device.
 
-    /device/{device}/history:
+    /v1/device/{device}/history:
+        parameters:
+            - { $ref: "#/components/parameters/device" }
         get:
-            summary: Get the online/offline history of a device.
-            operationId: device-history
+            summary: Get the online and offline history of a device (not implemented).
             description: >
-                Retrieve the history of this device's online/offline status. If start date is
-                omitted, go back as far as we have records of this device. If end date is omitted,
-                return up to the most recent birth or death.
+                Reserved for the history of a device's Sparkplug
+                sessions. This endpoint is not implemented. A Directory
+                that does not keep session history returns 404 for
+                every device.
             parameters:
-                -   { $ref: "#/components/parameters/device" }
                 -   name: start
-                    description: Include records on or after this time.
+                    description: Include sessions that ended on or after this time.
                     in: query
                     schema: { type: string, format: date-time }
                 -   name: finish
-                    description: Include records on or before this time.
+                    description: Include sessions that started on or before this time.
                     in: query
                     schema: { type: string, format: date-time }
             responses:
                 "200":
-                    description: The requested history of the device.
+                    description: >
+                        The device's sessions, newest first. Sessions
+                        that overlap in time show a problem on the
+                        network and are reported as seen.
                     content:
                         application/json:
-                            schema: { $ref: "#/components/schemas/session-list" }
-                "401": { description: "Unauthorised" }
-                "403": { description: "Forbidden" }
+                            schema:
+                                type: array
+                                items: { $ref: "#/components/schemas/session" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "410": { $ref: "#/components/responses/bad-uuid" }
+                "404":
+                    description: No history is held for this device.
 
-    /link:
+    /v1/schema:
         get:
-            summary: List all known links.
-            responses:
-                200:
-                    content:
-                        application/json:
-                            schema: { $ref: "#/components/schemas/uuid-list" }
-    /link/device/:device:
-        get:
-            summary: List the links published by a given device.
-            responses:
-                200:
-                    content:
-                        application/json:
-                            schema: { $ref: "#/components/schemas/uuid-list" }
-    /link/source/:uuid:
-        get:
-            summary: List the links from a given object.
-            responses:
-                200:
-                    content:
-                        application/json:
-                            schema: { $ref: "#/components/schemas/uuid-list" }
-    /link/target/:uuid:
-        get:
-            summary: List the links to a given object.
-            responses:
-                200:
-                    content:
-                        application/json:
-                            schema: { $ref: "#/components/schemas/uuid-list" }
-    /link/relation/:relation:
-        get:
-            summary: List the links using a given link relation.
-            responses:
-                200:
-                    content:
-                        application/json:
-                            schema: { $ref: "#/components/schemas/uuid-list" }
-    /link/:uuid:
-        get:
-            summary: Fetch the details of a particular link.
-            responses:
-                200:
-                    content:
-                        application/json:
-                            schema: { $ref: "#/components/schemas/link" }
-
-    /schema:
-        get:
-            summary: List all the known schema UUIDs.
+            summary: List every schema UUID the Directory has seen.
             responses:
                 "200":
-                    description: A list of the known schemas.
+                    description: >
+                        Schema UUIDs seen in any birth certificate, in
+                        no particular order.
                     content:
                         application/json:
                             schema: { $ref: "#/components/schemas/uuid-list" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
 
-    /schema/{schema}/devices:
+    /v1/schema/{schema}/devices:
         parameters:
-            -   { $ref: "#/components/parameters/schema" }
+            - { $ref: "#/components/parameters/schema" }
         get:
-            summary: List all devices currently using this schema.
+            summary: List the devices whose current birth uses a schema.
             description: >
-                Retrieve a list of UUID of the devices that currently advertise this schema in their
-                birth certificate. This will include devices that are currently offline, but will
-                not include devices that have used this schema in the past but which did not use it
-                in their most recent birth certificate.
+                Returns the UUIDs of the devices whose most recent birth
+                certificate contains this schema UUID anywhere in its
+                metric tree. Offline devices are included. Devices that
+                used the schema in an earlier birth but not in their
+                most recent one are not. An unknown schema UUID gives an
+                empty list.
             responses:
                 "200":
-                    description: A list of device UUIDs.
+                    description: Device UUIDs.
                     content:
                         application/json:
                             schema: { $ref: "#/components/schemas/uuid-list" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "410": { $ref: "#/components/responses/bad-uuid" }
 
-    /service:
+    /v1/service:
         get:
-            summary: List all the known service UUIDs.
+            summary: List the service UUIDs that have a registered URL.
             responses:
                 "200":
-                    description: A list of the known services.
+                    description: Service UUIDs, sorted.
                     content:
                         application/json:
                             schema: { $ref: "#/components/schemas/uuid-list" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
 
-    /service/{service}:
+    /v1/service/{service}:
         parameters:
             - { $ref: "#/components/parameters/service" }
         get:
-            summary: Return a list of devices providing this service.
+            summary: Find where a service can be reached.
+            description: >
+                Returns the provider records for a service UUID. A
+                Directory holds at most one URL per service, so the
+                array has zero or one entries. An empty array means no
+                URL is registered for the service. A client should also
+                treat a 404 as "not registered".
             responses:
                 "200":
-                    description: A list of service providers.
+                    description: The provider records.
                     content:
                         application/json:
                             schema: { $ref: "#/components/schemas/service-provider-list" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "410": { $ref: "#/components/responses/bad-uuid" }
 
-    /service/{service}/advertisment:
-        parameters:
-            - { $ref: "#/components/parameters/service" }
+    /v1/alert:
         get:
-            summary: Fetch my service advertisment.
+            summary: List the alerts the caller may read.
+            description: >
+                Returns every current alert, active or not, that the
+                caller may read. Alerts the caller may not read are left
+                out of the list.
+            responses:
+                "200": { $ref: "#/components/responses/alert-list" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "503": { $ref: "#/components/responses/unavailable" }
+
+    /v1/alert/active:
+        get:
+            summary: List the active alerts the caller may read.
+            responses:
+                "200": { $ref: "#/components/responses/alert-list" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "503": { $ref: "#/components/responses/unavailable" }
+
+    /v1/alert/type/{type}:
+        parameters:
+            - { $ref: "#/components/parameters/alert-type" }
+        get:
+            summary: List the alerts of one type that the caller may read.
+            responses:
+                "200": { $ref: "#/components/responses/alert-list" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "410": { $ref: "#/components/responses/bad-uuid" }
+                "503": { $ref: "#/components/responses/unavailable" }
+
+    /v1/alert/type/{type}/active:
+        parameters:
+            - { $ref: "#/components/parameters/alert-type" }
+        get:
+            summary: List the active alerts of one type that the caller may read.
+            responses:
+                "200": { $ref: "#/components/responses/alert-list" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "410": { $ref: "#/components/responses/bad-uuid" }
+                "503": { $ref: "#/components/responses/unavailable" }
+
+    /v1/alert/{alert}:
+        parameters:
+            - { $ref: "#/components/parameters/alert" }
+        get:
+            summary: Get one alert.
             responses:
                 "200":
-                    description: Current service advertisment.
+                    description: The alert.
                     content:
                         application/json:
-                            schema: { $ref: "#/components/schemas/service-provider" }
-        put:
-            summary: Advertise a service.
-            requestBody:
-                required: true
-                content:
-                    application/json:
-                        schema: { $ref: "#/components/schemas/service-provider" }
-            responses:
-                "201":
-                    description: Advertisment created.
-                "204":
-                    description: Advertisment updated.
-        delete:
-            summary: Remove a service advertisment.
-            responses:
-                "204":
-                    description: Advertisment removed.
+                            schema: { $ref: "#/components/schemas/alert" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "410": { $ref: "#/components/responses/bad-uuid" }
+                "404":
+                    description: >
+                        The alert does not exist, or the caller may not
+                        read it. The two cases give the same response so
+                        a caller cannot learn which alerts exist.
 
-    /service/{service}/advertisment/{owner}:
-        parameters:
-            - { $ref: "#/components/parameters/service" }
-            - { $ref: "#/components/parameters/owner" }
+    /v1/link:
         get:
-            summary: Fetch a service advertisment.
+            summary: List the links the caller may read.
+            responses:
+                "200": { $ref: "#/components/responses/link-list" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "503": { $ref: "#/components/responses/unavailable" }
+
+    /v1/link/device/{device}:
+        parameters:
+            - { $ref: "#/components/parameters/device" }
+        get:
+            summary: List the links published by one device.
+            responses:
+                "200": { $ref: "#/components/responses/link-list" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "410": { $ref: "#/components/responses/bad-uuid" }
+                "503": { $ref: "#/components/responses/unavailable" }
+
+    /v1/link/source/{source}:
+        parameters:
+            -   name: source
+                description: The UUID of the object the links start from.
+                in: path
+                required: true
+                schema: { type: string, format: uuid }
+        get:
+            summary: List the links that start from one object.
+            responses:
+                "200": { $ref: "#/components/responses/link-list" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "410": { $ref: "#/components/responses/bad-uuid" }
+                "503": { $ref: "#/components/responses/unavailable" }
+
+    /v1/link/relation/{relation}:
+        parameters:
+            - { $ref: "#/components/parameters/relation" }
+        get:
+            summary: List the links that use one relation.
+            responses:
+                "200": { $ref: "#/components/responses/link-list" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "410": { $ref: "#/components/responses/bad-uuid" }
+                "503": { $ref: "#/components/responses/unavailable" }
+
+    /v1/link/target/{target}:
+        parameters:
+            -   name: target
+                description: The UUID of the object the links point to.
+                in: path
+                required: true
+                schema: { type: string, format: uuid }
+        get:
+            summary: List the links that point to one object.
+            responses:
+                "200": { $ref: "#/components/responses/link-list" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "410": { $ref: "#/components/responses/bad-uuid" }
+                "503": { $ref: "#/components/responses/unavailable" }
+
+    /v1/link/{link}:
+        parameters:
+            -   name: link
+                description: The UUID of a link.
+                in: path
+                required: true
+                schema: { type: string, format: uuid }
+        get:
+            summary: Get one link.
             responses:
                 "200":
-                    description: Current service advertisment.
+                    description: The link.
                     content:
                         application/json:
-                            schema: { $ref: "#/components/schemas/service-provider" }
-        put:
-            summary: Advertise a service.
-            requestBody:
-                required: true
-                content:
-                    application/json:
-                        schema: { $ref: "#/components/schemas/service-provider" }
-            responses:
-                "201":
-                    description: Advertisment created.
-                "204":
-                    description: Advertisment updated.
-        delete:
-            summary: Remove a service advertisment.
-            responses:
-                "204":
-                    description: Advertisment removed.
-                    
+                            schema: { $ref: "#/components/schemas/link" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "410": { $ref: "#/components/responses/bad-uuid" }
+                "404":
+                    description: >
+                        The link does not exist, or the caller may not
+                        read it. The two cases give the same response.
+
 components:
     parameters:
+        group:
+            description: A Sparkplug Group ID.
+            name: group
+            in: path
+            required: true
+            schema: { type: string }
+
+        node:
+            description: A Sparkplug Edge Node ID.
+            name: node
+            in: path
+            required: true
+            schema: { type: string }
+
+        sparkplug-device:
+            description: A Sparkplug Device ID.
+            name: device
+            in: path
+            required: true
+            schema: { type: string }
+
+        device:
+            description: The UUID of a device (its top-level Instance_UUID).
+            name: device
+            in: path
+            required: true
+            schema: { type: string, format: uuid }
+
+        schema:
+            description: The UUID of a schema.
+            name: schema
+            in: path
+            required: true
+            schema: { type: string, format: uuid }
+
+        service:
+            description: The UUID of a service function.
+            name: service
+            in: path
+            required: true
+            schema: { type: string, format: uuid }
+
         alert:
-            description: The UUID of an individual alert.
+            description: The UUID of an individual alert (its Instance_UUID).
             name: alert
             in: path
             required: true
@@ -370,13 +476,6 @@ components:
             required: true
             schema: { type: string, format: uuid }
 
-        device:
-            description: The UUID of the device we are querying.
-            name: device
-            in: path
-            required: true
-            schema: { type: string, format: uuid }
-
         relation:
             description: The UUID of a link relation.
             name: relation
@@ -384,215 +483,286 @@ components:
             required: true
             schema: { type: string, format: uuid }
 
-        schema:
-            description: The UUID of the schema we are querying.
-            name: schema
-            in: path
-            required: true
-            schema: { type: string, format: uuid }
+    responses:
+        bad-uuid:
+            description: >
+                A path parameter that must be a UUID is not a well-formed
+                UUID. No resource can ever exist at that path, so the
+                answer is 410 rather than 404.
 
-        service:
-            description: The UUID of the service we are querying.
-            name: service
-            in: path
-            required: true
-            schema: { type: string, format: uuid }
+        unauthenticated:
+            description: >
+                No credentials were supplied, or the service refused
+                them. The response carries a `WWW-Authenticate` header.
 
-        owner:
-            description: The provider of the service.
-            name: owner
-            in: path
-            required: true
-            schema: { type: string, format: uuid }
+        unavailable:
+            description: >
+                The service could not check the caller's credentials or
+                permissions, for example because the Auth service could
+                not be reached. The caller's credentials may still be
+                good, so a client should retry rather than discard them.
 
-        uuid:
-            description: The UUID of any Factory+ object.
-            name: uuid
-            in: path
-            required: true
-            schema: { type: string, format: uuid }
+        alert-list:
+            description: >
+                The alerts the caller may read, in no particular order.
+            content:
+                application/json:
+                    schema:
+                        type: array
+                        items: { $ref: "#/components/schemas/alert" }
+
+        link-list:
+            description: >
+                The UUIDs of the links the caller may read, in no
+                particular order.
+            content:
+                application/json:
+                    schema: { $ref: "#/components/schemas/uuid-list" }
 
     schemas:
-        sparkplug-name:
-            description: A Sparkplug name component.
-            type: string
-            pattern: '^[a-zA-Z0-9_-]+$'
-
         uuid-list:
             description: A list of UUIDs.
             type: array
             items: { type: string, format: uuid }
 
+        ping:
+            description: The standard Factory+ ping response.
+            type: object
+            required: [service, version]
+            properties:
+                service:
+                    description: The service function UUID this URL provides.
+                    type: string
+                    format: uuid
+                version:
+                    description: The version of the service specification this service implements.
+                    type: string
+                device:
+                    description: >
+                        The UUID of the service's Sparkplug device, when
+                        it has one.
+                    type: string
+                    format: uuid
+                software:
+                    description: Information about the software providing the service.
+                    type: object
+                    properties:
+                        vendor: { type: string }
+                        application: { type: string }
+                        revision: { type: string }
+
+        token:
+            description: An opaque bearer token.
+            type: object
+            required: [token, expiry]
+            properties:
+                token:
+                    description: "The value to send in the header `Authorization: Bearer <token>`."
+                    type: string
+                expiry:
+                    description: When the token stops being valid, in milliseconds since the Unix epoch.
+                    type: integer
+
         address-info:
             description: >
-                Information about the devices currently using a given section of the Sparkplug
-                namespace.
+                A record for one level of the Sparkplug namespace: the
+                root, a group, an Edge Node or a Device.
             type: object
             required: [address]
             properties:
                 address:
+                    description: >
+                        The address this record describes, with levels
+                        joined by `/`. It is the empty string for the
+                        root.
                     type: string
-                    description: The Sparkplug address we refer to.
                 uuid:
+                    description: >
+                        The UUID of the device that most recently
+                        published a birth on this address. Present for
+                        Edge Node and Device addresses only.
                     type: string
                     format: uuid
-                    description: >
-                        The UUID of the device to most recently publish to this address, if any.
                 children:
-                    type: array
-                    items: { $ref: "#/components/schemas/sparkplug-name" }
                     description: >
-                        The names of the known children of this branch of the tree. If this is a
-                        Group, the children will be Nodes. If this is a Node, the children will be
-                        Devices.
+                        The names of the next level down. For the root
+                        these are Group IDs, for a group they are Node
+                        IDs, and for an Edge Node they are Device IDs.
+                    type: array
+                    items: { type: string }
 
-        alert:
-            description: Information about a particular alert.
+        device:
+            description: >
+                The current record for a device. A device is anything
+                that publishes a Sparkplug birth: an Edge Node or a
+                Sparkplug Device.
             type: object
-            required: [uuid, device, type, metric, active, last_change]
+            required: [uuid, group_id, node_id, device_id, online, last_change, schemas, top_schema]
             properties:
                 uuid:
-                    description: The UUID of this individual alert.
+                    description: >
+                        The device UUID. This is the top-level
+                        Instance_UUID from the device's birth, or a UUID
+                        the Directory allocated to the address if the
+                        birth had none.
+                    type: string
+                    format: uuid
+                group_id:
+                    description: The Sparkplug Group ID of the device's current or last address.
+                    type: string
+                node_id:
+                    description: The Sparkplug Edge Node ID of the device's current or last address.
+                    type: string
+                device_id:
+                    description: >
+                        The Sparkplug Device ID of the device's current
+                        or last address. It is the empty string when the
+                        device is an Edge Node, which publishes on the
+                        NBIRTH, NDATA and NDEATH topics.
+                    type: string
+                online:
+                    description: True between the device's birth and its death.
+                    type: boolean
+                last_change:
+                    description: When the device last came online or went offline.
+                    type: string
+                    format: date-time
+                schemas:
+                    description: >
+                        Every schema UUID found in the device's most
+                        recent birth, at any depth.
+                    $ref: "#/components/schemas/uuid-list"
+                top_schema:
+                    description: >
+                        The Schema_UUID at the top level of the device's
+                        most recent birth, or null if there was none.
+                    type: [string, "null"]
+                    format: uuid
+
+        device-list:
+            description: A list of device records, in no particular order.
+            type: array
+            items: { $ref: "#/components/schemas/device" }
+
+        service-provider:
+            description: Where a service can be reached.
+            type: object
+            required: [device, url]
+            properties:
+                device:
+                    description: >
+                        The UUID of the service's Sparkplug device, or
+                        null if none was registered with the URL.
+                    type: [string, "null"]
+                    format: uuid
+                url:
+                    description: >
+                        The service URL. For an HTTP service this is the
+                        base URL that API paths are resolved against.
+                    type: string
+
+        service-provider-list:
+            description: Provider records for a service. At most one entry.
+            type: array
+            maxItems: 1
+            items: { $ref: "#/components/schemas/service-provider" }
+
+        alert:
+            description: An alert published by a device.
+            type: object
+            required: [uuid, device, type, metric, active, last_change, links]
+            properties:
+                uuid:
+                    description: The alert's Instance_UUID.
                     type: string
                     format: uuid
                 device:
-                    description: >
-                        The UUID of the device which published this alert.
+                    description: The UUID of the device that published the alert.
                     type: string
                     format: uuid
                 type:
                     description: >
-                        A UUID identifying the category of alert this
-                        represents. These UUIDs should be registered in
-                        the Config Store with at least a human-readable name
-                        in the General Info app.
+                        The alert type, from the alert's `Type` metric.
+                        Alert types should be registered in the
+                        Configuration Store with a human-readable name.
                     type: string
                     format: uuid
                 metric:
                     description: >
-                        The path to the metric sub-tree within the
-                        device's metrics which represents this alert.
-                        Metrics here should conform to the Alert schema.
-                        Do not attach any significance to the metric
-                        names used; alerts must be identified by their
-                        type and their Links.
+                        The full name of the alert's `Active` metric in
+                        the device's metric tree. Do not attach meaning
+                        to the name. Identify alerts by their type and
+                        their links.
                     type: string
                 active:
-                    description: Is this alert currently active?
+                    description: Whether the alert is raised.
                     type: boolean
                 last_change:
-                    description: The time this alert last changed status.
+                    description: When the alert last changed state.
                     type: string
                     format: date-time
                 links:
-                    description: Link UUIDs linking from this alert.
-                    type: array
-                    items: { type: string, format: uuid }
-
-        alert-list:
-            description: A list of alerts.
-            type: array
-            items: { $ref: "#/components/schemas/alert" }
-
-        device:
-            description: >
-                A description of a single Sparkplug device. If deviceId is present the device is a
-                Sparkplug Device, otherwise it is an EON Node. online indicates if the device is
-                online at the moment. lastChange indicates the last time a BIRTH or DEATH was seen.
-                schemas is a list of all schemas used by the most recent birth certificate.
-            type: object
-            required: [uuid, group_id, node_id, online, last_change, schemas, top_schema]
-            properties:
-                uuid: { type: string, format: uuid }
-                group_id: { $ref: "#/components/schemas/sparkplug-name" }
-                node_id: { $ref: "#/components/schemas/sparkplug-name" }
-                device_id: { $ref: "#/components/schemas/sparkplug-name" }
-                online: { type: boolean }
-                last_change: { type: string, format: date-time }
-                schemas: { $ref: "#/components/schemas/uuid-list" }
-                top_schema: { type: string, format: uuid, nullable: true }
-                
-        device-list:
-            description: >
-                Represents a list of devices. Order is unimportant.
-            type: array
-            items: { $ref: "#/components/schemas/device" }
+                    description: The UUIDs of the links whose source is this alert.
+                    $ref: "#/components/schemas/uuid-list"
 
         link:
-            description: A link between objects.
+            description: A typed link from one object to another, published by a device.
             type: object
             required: [uuid, device, source, relation, target]
             properties:
                 uuid:
-                    description: The UUID of this link.
+                    description: The link's Instance_UUID.
                     type: string
                     format: uuid
                 device:
-                    description: The Device which published this link.
+                    description: The UUID of the device that published the link.
                     type: string
                     format: uuid
                 source:
-                    description: The UUID of the source of the link.
+                    description: >
+                        The Instance_UUID of the nearest enclosing
+                        object in the birth, which the link starts from.
                     type: string
                     format: uuid
                 relation:
-                    description: >
-                        A UUID identifying the semantics of the link.
+                    description: The UUID of the link relation, which says what the link means.
                     type: string
                     format: uuid
                 target:
-                    description: The UUID of the target of the link.
+                    description: The UUID of the object the link points to.
                     type: string
                     format: uuid
 
-        service-provider-list:
-            description: A list of devices which provide a service.
-            type: array
-            items: { $ref: "#/components/schemas/service-provider" }
-
-        service-provider:
-            description: Information about where a service provider can be accessed.
-            type: object
-            properties:
-                device: { type: string, format: uuid }
-                url: { type: string }
-
         session:
             description: >
-                A record describing a single device session (the period
-                between a BIRTH and a DEATH or reBIRTH). If finish is
-                not present the session has not yet ended. 
+                One Sparkplug session of a device, from a birth to a
+                death or the next birth. `finish` is absent while the
+                session is open.
             type: object
-            required: [groupId, nodeId, start, templates]
+            required: [group_id, node_id, start, schemas]
             properties:
-                groupId: { $ref: "#/components/schemas/sparkplug-name" }
-                nodeId: { $ref: "#/components/schemas/sparkplug-name" }
-                deviceId: { $ref: "#/components/schemas/sparkplug-name" }
+                group_id: { type: string }
+                node_id: { type: string }
+                device_id: { type: string }
                 start: { type: string, format: date-time }
                 finish: { type: string, format: date-time }
-                death: { type: boolean }
                 schemas: { $ref: "#/components/schemas/uuid-list" }
-
-        session-list:
-            description: >
-                Represents a list of sessions for a particular device; note that a device may not
-                necessarily have the same group/node/device ID every time it comes online. The list
-                MUST be sorted by birth time, newest first. Entries that overlap in time indicate a
-                problem on the network, but MUST be reported as seen on the wire. Clients MUST
-                correctly handle overlapping entries.
-            type: array
-            items: { $ref: "#/components/schemas/session" }
 
     securitySchemes:
         basic:
             type: http
-            description: User/password HTTP Basic auth
-            scheme: Basic
-        gssapi:
+            scheme: basic
+            description: >
+                A Kerberos principal name and password, checked by the
+                service against the KDC.
+        negotiate:
             type: http
-            description: HTTP Negotiate auth (Kerberos)
-            scheme: Negotiate
-        token:
+            scheme: negotiate
+            description: A Kerberos GSSAPI (SPNEGO) token.
+        bearer:
             type: http
-            description: HTTP bearer token auth
-            scheme: Bearer
+            scheme: bearer
+            description: >
+                A token from this service's `POST /token` endpoint, or
+                an OIDC JWT carrying the `fp_principal_uuid` claim where
+                the service accepts them.

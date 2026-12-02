@@ -1,411 +1,1171 @@
-openapi: 3.0.0
+openapi: 3.1.0
 info:
   title: Factory+ Configuration Store
-  description: Factory+ Configuration Store
-  version: 1.0.0
+  version: 2.0.0
+  description: |
+    The Configuration Store (ConfigDB) holds the Factory+ object model and
+    a JSON configuration entry for each (application, object) pair.
 
+    This document describes version 2.0.0 of the service interface. The
+    `/v2` paths are the current interface. The `/v1` paths are a
+    deprecated compatibility layer: most of them forward to a `/v2` path
+    and behave exactly like it.
+
+    Every request must be authenticated as described on the
+    Authentication page of the Factory+ documentation. Every permission
+    check names a permission UUID and a target UUID. A grant whose target
+    is the Wildcard UUID (`00000000-0000-0000-0000-000000000000`) also
+    satisfies the check.
+
+    Change notification uses the standard notify/v2 WebSocket at
+    `/notify/v2`. The Configuration Store supports these subscriptions:
+    `WATCH v2/app/{app}/object/{object}`, `WATCH v2/app/{app}/object/`,
+    `SEARCH v2/app/{app}/object/`, `SEARCH v2/app/{app}/etag/`, and
+    `WATCH v2/class/{class}/member/`, `subclass/`, `direct/member/` and
+    `direct/subclass/`.
+
+    The `/ping` and `/token` endpoints are common to every Factory+
+    service and are described in the service specification.
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
 servers:
-  -   url: /v1
-
+  - url: /
+tags:
+  - name: Objects
+    description: Registering, listing and deleting objects.
+  - name: Classes
+    description: Class membership and subclass relations.
+  - name: Configuration
+    description: Configuration entries, keyed by application and object.
+  - name: v1 compatibility
+    description: >-
+      Deprecated. The v1 interface forwards to v2. New clients must use
+      the v2 paths.
 security:
+  - negotiate: []
   - basic: []
-  - gssapi: []
   - bearer: []
 
-# NOTE: This API is rooted at /v1 on its server. The servers: entry
-# above records this. This means that the URLs passed to the server are
-# actually /v1/config and so on.
 paths:
-  /object:
+  /v2/object:
     get:
-      summary: List all objects in the Configuration Store
+      tags: [Objects]
+      summary: List all objects
+      description: >-
+        Returns the UUID of every registered object. Requires List objects
+        (`6b4d73ea-50f1-11f0-9333-132037a152a5`) on the Wildcard target.
+      operationId: object_list
       responses:
         "200":
-          description: Get a list of all registered objects
+          description: Every registered object UUID.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/UuidList" }
+              schema: { $ref: "#/components/schemas/UUIDList" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
     post:
-      summary: Register a new object
+      tags: [Objects]
+      summary: Register an object
+      description: |
+        Creates a new object in the class given, or re-registers an
+        existing object.
+
+        Without `uuid`, the service creates a new random UUID. This needs
+        Create object (`ae09e2ba-50ef-11f0-ac03-1f9f5e6548be`) on the
+        class. With `uuid`, the request needs Create specific object
+        (`e3491b9c-50f1-11f0-8e16-e75c8f93227b`) on the class.
+
+        The new object's rank is one below the rank of its class. It
+        becomes a direct member of the class, which becomes its primary
+        class. A new class also becomes a subclass of its rank superclass.
+
+        `owner` defaults to the principal making the request. If the
+        service cannot resolve the caller to a principal UUID, it responds
+        503. Naming an owner other than yourself or Unowned
+        (`091e796a-65c0-4080-adff-c3ce01a65b2e`) needs Give to (`4eaab346-4d1e-11f0-800e-dfdc061c6a63`) on
+        that owner.
+
+        If `uuid` names an object that already exists, the request is
+        applied as a merge-patch to that object's Registration entry with
+        `deleted` set to `false`, and the response is 200. This undeletes
+        a soft-deleted object. Because `owner` defaults to the caller,
+        re-registering an object without naming its owner asks to take
+        ownership of it, which needs Take from
+        (`6ad67652-5009-11f0-9404-73b79124c3d5`) on the current owner.
+      operationId: object_create
       requestBody:
-        description: New object information
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/ObjectRegistration" }
+            schema: { $ref: "#/components/schemas/ObjectCreate" }
+            examples:
+              new:
+                summary: Create a new object in a class
+                value:
+                  class: 18773d6d-a70d-443a-b29a-3f1583195290
+              specific:
+                summary: Register a known UUID with an owner
+                value:
+                  class: 18773d6d-a70d-443a-b29a-3f1583195290
+                  uuid: 3f0c2d2e-5b1a-4c55-9a39-0e7f1c9b6a10
+                  owner: 091e796a-65c0-4080-adff-c3ce01a65b2e
       responses:
         "200":
-          description: Object already registered.
+          description: The object already existed. Its updated Registration entry.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ObjectRegistration" }
+              schema: { $ref: "#/components/schemas/Registration" }
         "201":
-          description: Object newly registered.
+          description: The object was created. Its Registration entry.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ObjectRegistration" }
-        "400":
-          description: Invalid class UUID (not a class).
-        "404":
-          description: Class not found.
+              schema: { $ref: "#/components/schemas/Registration" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403":
+          description: >-
+            The caller lacks Create object or Create specific object on the
+            class, or Give to on the owner, or (for an existing object) Take
+            from on its current owner.
         "409":
-          description: Object already registered as a different class.
+          description: >-
+            The class or the owner is not a registered object, or (for an
+            existing object) the change to its registration is not allowed.
+        "422":
+          description: The request has no `class`, or it sets `rank`.
+        "503":
+          description: The service could not resolve the caller to a principal UUID.
 
-  /app:
+  /v2/object/rank:
     get:
-      summary: List the known applications
+      tags: [Objects]
+      summary: List the rank superclasses
+      description: >-
+        Returns the rank superclasses in rank order: Individual, Rank 1
+        class, Rank 2 class, Rank 3 class. Requires List objects on the
+        Wildcard target.
+      operationId: object_ranks
       responses:
         "200":
-          description: List of the registered apps.
+          description: The rank superclass UUIDs, lowest rank first.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/UuidList" }
-        "401":
-          description: Unauthenticated access
-        "403":
-          description: Unauthorised acccess
-    post:
-      summary: Register an application with the Configuration Store
+              schema: { $ref: "#/components/schemas/UUIDList" }
+              example:
+                - 2494ae9b-cd87-4c01-98db-437a303b43e9
+                - 04a1c90d-2295-4cbe-b33a-74eded62cbf1
+                - 705888ce-53fa-434d-afee-274b331d4642
+                - 52b80183-6998-4bf9-9b30-132755e7dede
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v2/object/{object}:
+    parameters:
+      - $ref: "#/components/parameters/object"
+    delete:
+      tags: [Objects]
+      summary: Delete an object permanently
+      description: |
+        Removes the object, its Registration entry and every config entry
+        stored for it under any application. Requires Delete object
+        (`6957174b-7b08-45ca-ac5c-c03ab6928a6e`) on the object.
+
+        The service refuses with 409 if the object still has direct
+        members, still has direct subclasses, or is an application with
+        config entries stored under it. The body lists the UUIDs that
+        block the delete.
+
+        A UUID should normally stay registered for ever, so clients
+        should prefer a soft delete (set `deleted` to `true` in the
+        object's Registration entry).
+      operationId: object_delete
+      responses:
+        "204":
+          description: >-
+            The object was deleted.
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: >-
+            The object is not registered.
+        "405":
+          description: >-
+            The object is one of the bootstrap objects that the service
+            needs, and it cannot be deleted.
+        "409":
+          description: Members, subclasses or config entries depend on this object.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UUIDList" }
+        "410": { $ref: "#/components/responses/BadUUID" }
+
+  /v2/class/{class}:
+    parameters:
+      - $ref: "#/components/parameters/class"
+    get:
+      tags: [Classes]
+      summary: Read a class's members and subclasses
+      description: >-
+        Returns all members and all subclasses of the class, including
+        derived relations. The subclass list includes the class itself.
+        Requires both Read members (`d4fd61da-50ef-11f0-ad24-335234e4c8a2`)
+        and Read subclasses (`e6bb9978-50ef-11f0-b3c2-b79b9f64d2ff`) on the
+        class.
+      operationId: class_info
+      responses:
+        "200":
+          description: The class's members and subclasses.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClassInfo" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: >-
+            The class is not registered.
+        "410": { $ref: "#/components/responses/BadUUID" }
+
+  /v2/class/{class}/member:
+    parameters:
+      - $ref: "#/components/parameters/class"
+    get:
+      tags: [Classes]
+      summary: List all members of a class
+      description: >-
+        Returns every member of the class, direct or derived. A member of
+        any subclass is a member of the class. Requires Read members on the
+        class.
+      operationId: class_members
+      responses:
+        "200":
+          description: The member UUIDs.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UUIDList" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: >-
+            The class is not registered.
+        "410": { $ref: "#/components/responses/BadUUID" }
+
+  /v2/class/{class}/member/{object}:
+    parameters:
+      - $ref: "#/components/parameters/class"
+      - $ref: "#/components/parameters/object"
+    get:
+      tags: [Classes]
+      summary: Test whether an object is a member of a class
+      description: Requires Read members on the class.
+      operationId: class_has_member
+      responses:
+        "204":
+          description: >-
+            The object is a member, direct or derived.
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: >-
+            The object is not a member, or either UUID is not registered.
+        "410": { $ref: "#/components/responses/BadUUID" }
+
+  /v2/class/{class}/subclass:
+    parameters:
+      - $ref: "#/components/parameters/class"
+    get:
+      tags: [Classes]
+      summary: List all subclasses of a class
+      description: >-
+        Returns every subclass of the class, direct or derived, including
+        the class itself. Requires Read subclasses on the class.
+      operationId: class_subclasses
+      responses:
+        "200":
+          description: The subclass UUIDs.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UUIDList" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: >-
+            The class is not registered.
+        "410": { $ref: "#/components/responses/BadUUID" }
+
+  /v2/class/{class}/subclass/{object}:
+    parameters:
+      - $ref: "#/components/parameters/class"
+      - $ref: "#/components/parameters/object"
+    get:
+      tags: [Classes]
+      summary: Test whether a class is a subclass of another
+      description: Requires Read subclasses on the class.
+      operationId: class_has_subclass
+      responses:
+        "204":
+          description: >-
+            The object is a subclass, direct or derived.
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: >-
+            The object is not a subclass, or either UUID is not registered.
+        "410": { $ref: "#/components/responses/BadUUID" }
+
+  /v2/class/{class}/direct/member:
+    parameters:
+      - $ref: "#/components/parameters/class"
+    get:
+      tags: [Classes]
+      summary: List the direct members of a class
+      description: >-
+        Returns only the members recorded directly against this class.
+        Because direct relations are editing information, this requires
+        Write members (`c2759f6e-50ef-11f0-8730-ef0ba0514a0e`) on the class.
+      operationId: class_direct_members
+      responses:
+        "200":
+          description: The direct member UUIDs.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UUIDList" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: >-
+            The class is not registered.
+        "410": { $ref: "#/components/responses/BadUUID" }
+
+  /v2/class/{class}/direct/member/{object}:
+    parameters:
+      - $ref: "#/components/parameters/class"
+      - $ref: "#/components/parameters/object"
+    get:
+      tags: [Classes]
+      summary: Test for a direct membership
+      description: Requires Write members on the class.
+      operationId: class_has_direct_member
+      responses:
+        "204":
+          description: >-
+            The object is a direct member.
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: >-
+            The object is not a direct member, or either UUID is not registered.
+        "410": { $ref: "#/components/responses/BadUUID" }
+    put:
+      tags: [Classes]
+      summary: Add a direct member
+      description: >-
+        Makes the object a direct member of the class. The class must be
+        exactly one rank above the object. Requires Write members on the
+        class and Write memberships (`e08d89bc-50ef-11f0-8352-83e3d3d35028`)
+        on the object. Adding a membership that already exists succeeds.
+      operationId: class_add_member
+      responses:
+        "204":
+          description: >-
+            The object is now a direct member.
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: >-
+            The class or the object is not registered.
+        "409":
+          description: >-
+            The class is not one rank above the object.
+        "410": { $ref: "#/components/responses/BadUUID" }
+    delete:
+      tags: [Classes]
+      summary: Remove a direct member
+      description: >-
+        Removes the direct membership. The service refuses if this would
+        leave the object outside its primary class. Requires Write members
+        on the class and Write memberships on the object.
+      operationId: class_remove_member
+      responses:
+        "204":
+          description: >-
+            The direct membership is gone.
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: >-
+            The class or the object is not registered.
+        "409":
+          description: >-
+            The object would no longer be a member of its primary class.
+        "410": { $ref: "#/components/responses/BadUUID" }
+
+  /v2/class/{class}/direct/subclass:
+    parameters:
+      - $ref: "#/components/parameters/class"
+    get:
+      tags: [Classes]
+      summary: List the direct subclasses of a class
+      description: Requires Write subclasses (`ed11bd2a-50ef-11f0-9f85-df13a1dff9e6`) on the class.
+      operationId: class_direct_subclasses
+      responses:
+        "200":
+          description: The direct subclass UUIDs.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UUIDList" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: >-
+            The class is not registered.
+        "410": { $ref: "#/components/responses/BadUUID" }
+
+  /v2/class/{class}/direct/subclass/{object}:
+    parameters:
+      - $ref: "#/components/parameters/class"
+      - $ref: "#/components/parameters/object"
+    get:
+      tags: [Classes]
+      summary: Test for a direct subclass relation
+      description: Requires Write subclasses on the class.
+      operationId: class_has_direct_subclass
+      responses:
+        "204":
+          description: >-
+            The object is a direct subclass.
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: >-
+            The object is not a direct subclass, or either UUID is not registered.
+        "410": { $ref: "#/components/responses/BadUUID" }
+    put:
+      tags: [Classes]
+      summary: Add a direct subclass
+      description: >-
+        Makes the object a direct subclass of the class. Both must have the
+        same rank, and an individual cannot be a subclass. Any direct
+        superclass of the object that the class already implies is removed
+        as a direct relation, because it is still derived through the class.
+        Requires Write subclasses on the class and Write superclasses
+        (`fb8e5048-50ef-11f0-91c5-7fd3cb373fbb`) on the object.
+      operationId: class_add_subclass
+      responses:
+        "204":
+          description: >-
+            The object is now a direct subclass.
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: >-
+            The class or the object is not registered.
+        "409":
+          description: >-
+            The ranks differ, or the object is an individual.
+        "410": { $ref: "#/components/responses/BadUUID" }
+    delete:
+      tags: [Classes]
+      summary: Remove a direct subclass
+      description: >-
+        Removes the direct subclass relation. If the object is left with no
+        direct superclass, it becomes a direct subclass of its rank
+        superclass again. Requires Write subclasses on the class and Write
+        superclasses on the object.
+      operationId: class_remove_subclass
+      responses:
+        "204":
+          description: >-
+            The direct subclass relation is gone.
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: >-
+            The class or the object is not registered, or the object is an individual.
+        "410": { $ref: "#/components/responses/BadUUID" }
+
+  /v2/app/{app}/object:
+    parameters:
+      - $ref: "#/components/parameters/app"
+    get:
+      tags: [Configuration]
+      summary: List the objects with an entry for an application
+      description: >-
+        Returns the UUID of every object that has a config entry for this
+        application. Requires Read config (`4a339562-cd57-408d-9d1a-6529a383ea4b`)
+        on the application.
+      operationId: config_list
+      responses:
+        "200":
+          description: The object UUIDs.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UUIDList" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: >-
+            The application is not a registered object.
+        "410": { $ref: "#/components/responses/BadUUID" }
+
+  /v2/app/{app}/class/{class}:
+    parameters:
+      - $ref: "#/components/parameters/app"
+      - $ref: "#/components/parameters/class"
+    get:
+      tags: [Configuration]
+      summary: List the members of a class with an entry for an application
+      description: >-
+        Returns the UUID of every member of the class (direct or derived)
+        that has a config entry for this application. Requires Read config
+        on the application.
+      operationId: config_class_list
+      responses:
+        "200":
+          description: The object UUIDs.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UUIDList" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: >-
+            The application or the class is not a registered object.
+        "410": { $ref: "#/components/responses/BadUUID" }
+
+  /v2/app/{app}/object/{object}:
+    parameters:
+      - $ref: "#/components/parameters/app"
+      - $ref: "#/components/parameters/object"
+    get:
+      tags: [Configuration]
+      summary: Read a config entry
+      description: >-
+        Returns the stored JSON value with a strong `ETag`. Send
+        `If-None-Match` with a previous ETag to receive 304 when the entry
+        has not changed. Requires Read config on the application.
+      operationId: config_get
+      parameters:
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "200":
+          description: The config entry.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConfigValue" }
+        "304":
+          description: The entry matches the ETag given in `If-None-Match`.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+        "400": { $ref: "#/components/responses/BadPrecondition" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: >-
+            There is no entry for this application and object.
+        "410": { $ref: "#/components/responses/BadUUID" }
+    put:
+      tags: [Configuration]
+      summary: Create or replace a config entry
+      description: |
+        Stores the request body (any JSON value) as the entry. Both the
+        application and the object must already be registered objects.
+        If the application has a config schema, the body must validate
+        against it. Some applications have extra server-side rules (see
+        the Configuration Store page).
+
+        `If-Match` and `If-None-Match` are honoured, so `If-None-Match: *`
+        creates an entry only if none exists, and `If-Match: "<etag>"`
+        replaces it only if it has not changed. The response carries no
+        ETag because the stored form may differ byte for byte from the
+        request. A PUT that does not change the stored value succeeds and
+        leaves the ETag unchanged.
+
+        Requires Write config (`6c799ccb-d2ad-4715-a2a7-3c8728d6c0bf`) on
+        the application.
+      operationId: config_put
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/IfNoneMatch"
       requestBody:
-        description: The application summary information
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/Application" }
+            schema: { $ref: "#/components/schemas/ConfigValue" }
       responses:
+        "201":
+          description: >-
+            A new entry was created.
         "204":
-          description: Application registered
-        "401":
-          description: Unauthenticated access
-        "403":
-          description: Unauthorised access
+          description: >-
+            The entry was replaced, or was already equal to the body.
+        "400": { $ref: "#/components/responses/BadPrecondition" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: >-
+            The application or the object is not a registered object.
+        "409": { $ref: "#/components/responses/SpecialConflict" }
+        "410": { $ref: "#/components/responses/BadUUID" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+        "422": { $ref: "#/components/responses/Invalid" }
+    patch:
+      tags: [Configuration]
+      summary: Update a config entry with a JSON merge-patch
+      description: |
+        Applies the body as an RFC 7396 JSON merge-patch to the stored
+        entry, then validates and stores the result as a PUT would. The
+        request must use `Content-Type: application/merge-patch+json`.
+        If there is no entry yet, the patch is applied to an empty value,
+        so the patch itself becomes the new entry. The stored entry must
+        be a JSON object, because a merge-patch replaces any other value
+        whole.
 
-  /app/{app}:
-    parameters:
-      -   { $ref: "#/components/parameters/app" }
-    get:
-      summary: Return information about a registered application
-      responses:
-        "200":
-          description: Information about the application.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Application" }
-        "404":
-          description: Application not known
-        "401":
-          description: Unauthenticated access
-        "403":
-          description: Unauthorised access
-
-  /app/{app}/config:
-    parameters:
-      -   { $ref: "#/components/parameters/app" }
-    get:
-      summary: Get the general configuration for an application
-      responses:
-        "200":
-          description: Application configuration.
-          content:
-            application/json: {}
-        "404":
-          description: Application config not set
-    put:
-      summary: Set the general configuration for an application
-      requestBody:
-        description: Application configuration.
-        required: true
-        content:
-          application/json: {}
-      responses:
-        "204":
-          description: Config set
-        "403":
-          description: Config not valid according to schema.
-        "404":
-          description: Application not known
-    delete:
-      summary: Delete the general configuration for an application
-      responses:
-        "204":
-          description: Config deleted
-        "404":
-          description: Application not known
-
-  /app/{app}/config-schema:
-    parameters:
-      -   { $ref: "#/components/parameters/app" }
-    get:
-      summary: Fetch the JSON schema for an application.
-      responses:
-        "200":
-          description: Application schema.
-          content:
-            application/json: {}
-        "404":
-          description: Application not found or schema not set.
-    put:
-      summary: Set the JSON schema for an application.
-      requestBody:
-        description: New schema for application.
-        required: true
-        content:
-          application/json: {}
-      responses:
-        "204":
-          description: Schema updated successfully.
-        "404":
-          description: Application not registered.
-        "409":
-          description: >
-            The existing config information for this application
-            does not validate against the new schema. The
-            new schema has been rejected. Returns a list of
-            devices for which validation failed.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/UuidList" }
-
-
-  /app/{app}/search:
-    get:
-      summary: Search for configs by property values.
+        Requires both Read config and Write config on the application.
+      operationId: config_patch
       parameters:
-        -   { $ref: "#/components/parameters/app" }
-        -   name: query
-            in: query
-            style: form
-            explode: true
-            schema:
-              type: object
-              # These are schema'd as type:string, but they
-              # are expected to be JSON scalar values.
-              additionalProperties:
-                type: string
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/IfNoneMatch"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: { $ref: "#/components/schemas/ConfigValue" }
+            example:
+              location: "Bay 4"
+              photo: null
+      responses:
+        "204":
+          description: >-
+            The entry was created or updated, or was already equal to the result.
+        "400": { $ref: "#/components/responses/BadPrecondition" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: >-
+            The application or the object is not a registered object.
+        "409":
+          description: >-
+            The stored entry is not a JSON object, or an application with
+            server-side rules refused the change.
+        "410": { $ref: "#/components/responses/BadUUID" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+        "415":
+          description: >-
+            The Content-Type is not `application/merge-patch+json`.
+        "422": { $ref: "#/components/responses/Invalid" }
+    delete:
+      tags: [Configuration]
+      summary: Delete a config entry
+      description: >-
+        Removes the entry. The object stays registered. `If-Match` and
+        `If-None-Match` are honoured. Registration entries cannot be
+        deleted this way (405). Requires Write config on the application.
+      operationId: config_delete
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "204":
+          description: >-
+            The entry was deleted.
+        "400": { $ref: "#/components/responses/BadPrecondition" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: >-
+            There is no entry for this application and object.
+        "405":
+          description: >-
+            Entries of this application cannot be deleted (the Registration application).
+        "410": { $ref: "#/components/responses/BadUUID" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+
+  /v2/app:
+    get:
+      tags: [v1 compatibility]
+      deprecated: true
+      summary: List applications
+      description: >-
+        Deprecated alias for `GET /v2/class/d319bd87-f42b-4b66-be4f-f82ff48b93f0/member`
+        (the members of the Application class).
+      operationId: compat_app_list
       responses:
         "200":
-          description: >
-            List of objects found. If result properties were
-            requested, this will be a list of objects,
-            otherwise it will be a plain list of UUIDs.
+          description: Application UUIDs.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UUIDList" }
+
+  /v2/class:
+    get:
+      tags: [v1 compatibility]
+      deprecated: true
+      summary: List rank 1 classes
+      description: >-
+        Deprecated alias for `GET /v2/class/04a1c90d-2295-4cbe-b33a-74eded62cbf1/member`
+        (the members of Rank 1 class).
+      operationId: compat_class_list
+      responses:
+        "200":
+          description: Class UUIDs.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UUIDList" }
+
+  /v1/app:
+    get:
+      tags: [v1 compatibility]
+      deprecated: true
+      summary: List applications
+      description: Forwards to `GET /v2/class/d319bd87-f42b-4b66-be4f-f82ff48b93f0/member`.
+      responses:
+        "200":
+          description: >-
+            As the v2 endpoint.
+
+  /v1/app/{app}/config:
+    parameters:
+      - $ref: "#/components/parameters/app"
+    get:
+      tags: [v1 compatibility]
+      deprecated: true
+      summary: Read an application's own config entry
+      description: Forwards to `/v2/app/{app}/object/{app}`, the entry the application holds about itself.
+      responses:
+        "410": { $ref: "#/components/responses/BadUUID" }
+        "200":
+          description: >-
+            As the v2 endpoint.
+    put:
+      tags: [v1 compatibility]
+      deprecated: true
+      summary: Write an application's own config entry
+      description: Forwards to `/v2/app/{app}/object/{app}`.
+      responses:
+        "410": { $ref: "#/components/responses/BadUUID" }
+        "204":
+          description: >-
+            As the v2 endpoint.
+
+  /v1/app/{app}/config-schema:
+    parameters:
+      - $ref: "#/components/parameters/app"
+    get:
+      tags: [v1 compatibility]
+      deprecated: true
+      summary: Read an application's config schema
+      description: Forwards to `/v2/app/dbd8a535-52ba-4f6e-b4f8-9b71aefe09d3/object/{app}`.
+      responses:
+        "410": { $ref: "#/components/responses/BadUUID" }
+        "200":
+          description: >-
+            As the v2 endpoint.
+    put:
+      tags: [v1 compatibility]
+      deprecated: true
+      summary: Set an application's config schema
+      description: >-
+        Forwards to `/v2/app/dbd8a535-52ba-4f6e-b4f8-9b71aefe09d3/object/{app}`,
+        so it needs Write config on the Application config schema
+        application.
+      responses:
+        "410": { $ref: "#/components/responses/BadUUID" }
+        "204":
+          description: >-
+            As the v2 endpoint.
+
+  /v1/app/{app}/object:
+    parameters:
+      - $ref: "#/components/parameters/app"
+    get:
+      tags: [v1 compatibility]
+      deprecated: true
+      summary: List objects with an entry
+      description: Forwards to `/v2/app/{app}/object`.
+      responses:
+        "410": { $ref: "#/components/responses/BadUUID" }
+        "200":
+          description: >-
+            As the v2 endpoint.
+
+  /v1/app/{app}/device:
+    parameters:
+      - $ref: "#/components/parameters/app"
+    get:
+      tags: [v1 compatibility]
+      deprecated: true
+      summary: List Sparkplug Device objects with an entry
+      description: Forwards to `/v2/app/{app}/class/18773d6d-a70d-443a-b29a-3f1583195290` (the Sparkplug Device class).
+      responses:
+        "410": { $ref: "#/components/responses/BadUUID" }
+        "200":
+          description: >-
+            As the v2 endpoint.
+
+  /v1/app/{app}/schema:
+    parameters:
+      - $ref: "#/components/parameters/app"
+    get:
+      tags: [v1 compatibility]
+      deprecated: true
+      summary: List schema objects with an entry
+      description: Forwards to `/v2/app/{app}/class/83ee28d4-023e-4c2c-ab86-12c24e86372c` (the Schema class).
+      responses:
+        "410": { $ref: "#/components/responses/BadUUID" }
+        "200":
+          description: >-
+            As the v2 endpoint.
+
+  /v1/app/{app}/app:
+    parameters:
+      - $ref: "#/components/parameters/app"
+    get:
+      tags: [v1 compatibility]
+      deprecated: true
+      summary: List application objects with an entry
+      description: Forwards to `/v2/app/{app}/class/d319bd87-f42b-4b66-be4f-f82ff48b93f0` (the Application class).
+      responses:
+        "410": { $ref: "#/components/responses/BadUUID" }
+        "200":
+          description: >-
+            As the v2 endpoint.
+
+  /v1/app/{app}/object/{object}:
+    parameters:
+      - $ref: "#/components/parameters/app"
+      - $ref: "#/components/parameters/object"
+    description: >-
+      The paths `/v1/app/{app}/device/{object}`, `/v1/app/{app}/schema/{object}`
+      and `/v1/app/{app}/app/{object}` are identical aliases of this path.
+    get:
+      tags: [v1 compatibility]
+      deprecated: true
+      summary: Read a config entry
+      description: Forwards to `/v2/app/{app}/object/{object}`.
+      responses:
+        "410": { $ref: "#/components/responses/BadUUID" }
+        "200":
+          description: >-
+            As the v2 endpoint.
+    put:
+      tags: [v1 compatibility]
+      deprecated: true
+      summary: Write a config entry
+      description: Forwards to `/v2/app/{app}/object/{object}`.
+      responses:
+        "410": { $ref: "#/components/responses/BadUUID" }
+        "204":
+          description: >-
+            As the v2 endpoint.
+    delete:
+      tags: [v1 compatibility]
+      deprecated: true
+      summary: Delete a config entry
+      description: Forwards to `/v2/app/{app}/object/{object}`.
+      responses:
+        "410": { $ref: "#/components/responses/BadUUID" }
+        "204":
+          description: >-
+            As the v2 endpoint.
+
+  /v1/app/{app}/class/{class}:
+    parameters:
+      - $ref: "#/components/parameters/app"
+      - $ref: "#/components/parameters/class"
+    get:
+      tags: [v1 compatibility]
+      deprecated: true
+      summary: List members of a class with an entry
+      description: Forwards to `/v2/app/{app}/class/{class}`.
+      responses:
+        "410": { $ref: "#/components/responses/BadUUID" }
+        "200":
+          description: >-
+            As the v2 endpoint.
+
+  /v1/app/{app}/search:
+    parameters:
+      - $ref: "#/components/parameters/app"
+    get:
+      tags: [v1 compatibility]
+      deprecated: true
+      summary: Search config entries
+      description: |
+        Searches the entries of one application. Each query parameter is
+        either a filter or a selector:
+
+        * A filter is `path=value`, where `path` is a dotted property path
+          (`a.b.c`) and `value` is a JSON scalar (`null`, `true`, `false`,
+          a number or a double-quoted string). An entry matches if the
+          property at `path` equals `value`. The value `undefined` matches
+          entries where the property is absent.
+        * A selector is `@name=path`. It adds the value found at `path`
+          to the results under `name`. The name `uuid` is not allowed.
+
+        With no selectors, the response is an array of the matching object
+        UUIDs. With selectors, it is an object mapping each matching object
+        UUID to an object of the selected values (absent values are left
+        out). Requires Read config on the application.
+
+        A notify/v2 `SEARCH v2/app/{app}/object/` with a `filter` is the
+        supported replacement.
+      parameters:
+        - name: query
+          in: query
+          description: Filters (`path=value`) and selectors (`@name=path`).
+          style: form
+          explode: true
+          schema:
+            type: object
+            additionalProperties: { type: string }
+          example:
+            deployment.node: '"Cell_1"'
+            "@name": name
+      responses:
+        "410": { $ref: "#/components/responses/BadUUID" }
+        "200":
+          description: The matching objects.
           content:
             application/json:
               schema:
                 oneOf:
-                  -   { $ref: "#/components/schemas/UuidList" }
-                  -   type: array
-                      items:
-                        type: object
-                        required: [uuid]
-                        properties:
-                          uuid: { type: string, format: uuid }
-
-  /app/{app}/{kind}:
-    get:
-      summary: Find all the objects of this kind this application has configuration for.
-      parameters:
-        -   { $ref: "#/components/parameters/app" }
-        -   { $ref: "#/components/parameters/kind" }
-      responses:
-        "200":
-          description: List of devices we have config for.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/UuidList" }
-        "401":
-          description: Unauthenticated access
-        "403":
-          description: Unauthorised access
-
-  /app/{app}/{kind}/{object}:
-    parameters:
-      -   { $ref: "#/components/parameters/app" }
-      -   { $ref: "#/components/parameters/kind" }
-      -   { $ref: "#/components/parameters/object" }
-    get:
-      summary: Get config for a particular object.
-      responses:
-        "200":
-          description: Config for the object
-          content:
-            application/json: {}
-    put:
-      summary: Set config for a particular object.
-      requestBody: { $ref: "#/components/requestBodies/config" }
-      responses:
-        "204":
-          description: Config successfully recorded
-        "404":
-          description: Application not known
-        "401":
-          description: Unauthorised access
-        "403":
-          description: Config not valid according to schema
-        "405":
-          description: Invalid operation for object registration.
-    delete:
-      summary: Delete config for a particular object.
-      responses:
-        "204":
-          description: Config delete
-        "404":
-          description: Application or object not known
-        "401":
-          description: Unauthenticated access
-        "405":
-          description: Invalid operation for object registration.
-
-  /load:
-    parameters:
-      -   name: overwrite
-          description: Specifies whether existing entries are overwritten.
-          in: query
-          style: form
-          explode: false
-          schema:
-            type: string
-            enum: [true, false, yes, no, on, off, "1", "0"]
-    post:
-      summary: Load a dump into the database.
-      requestBody:
-        description: Dump to load.
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/Dumpfile" }
-      responses:
-        "204":
-          description: Dump loaded.
+                  - $ref: "#/components/schemas/UUIDList"
+                  - type: object
+                    propertyNames: { format: uuid }
+                    additionalProperties: { type: object }
         "400":
-          description: Bad dump file format.
-        "404":
-          description: Required object not found.
-        "409":
-          description: Conflict with existing entry.
+          description: >-
+            A query parameter is not a valid filter or selector.
+        "403": { $ref: "#/components/responses/Forbidden" }
 
-  /save:
+  /v1/app/{app}/class/{class}/search:
+    parameters:
+      - $ref: "#/components/parameters/app"
+      - $ref: "#/components/parameters/class"
     get:
-      summary: Retrieve a dump of the whole database.
+      tags: [v1 compatibility]
+      deprecated: true
+      summary: Search config entries of members of a class
+      description: >-
+        As `/v1/app/{app}/search`, restricted to members (direct or
+        derived) of the class.
+      responses:
+        "410": { $ref: "#/components/responses/BadUUID" }
+        "200":
+          description: As `/v1/app/{app}/search`.
+        "400":
+          description: >-
+            A query parameter is not a valid filter or selector.
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/class:
+    get:
+      tags: [v1 compatibility]
+      deprecated: true
+      summary: List rank 1 classes
+      description: Forwards to `GET /v2/class`.
       responses:
         "200":
-          description: Dump file.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Dumpfile" }
+          description: >-
+            As the v2 endpoint.
 
+  /v1/class/{class}:
+    parameters:
+      - $ref: "#/components/parameters/class"
+    get:
+      tags: [v1 compatibility]
+      deprecated: true
+      summary: List the members of a class
+      description: Forwards to `GET /v2/class/{class}/member`.
+      responses:
+        "410": { $ref: "#/components/responses/BadUUID" }
+        "200":
+          description: >-
+            As the v2 endpoint.
+
+  /v1/object:
+    get:
+      tags: [v1 compatibility]
+      deprecated: true
+      summary: List all objects
+      description: Forwards to `GET /v2/object`.
+      responses:
+        "200":
+          description: >-
+            As the v2 endpoint.
+    post:
+      tags: [v1 compatibility]
+      deprecated: true
+      summary: Register an object
+      description: Forwards to `POST /v2/object`.
+      responses:
+        "201":
+          description: >-
+            As the v2 endpoint.
+
+  /v1/object/{object}:
+    parameters:
+      - $ref: "#/components/parameters/object"
+    delete:
+      tags: [v1 compatibility]
+      deprecated: true
+      summary: Delete an object
+      description: Forwards to `DELETE /v2/object/{object}`.
+      responses:
+        "410": { $ref: "#/components/responses/BadUUID" }
+        "204":
+          description: >-
+            As the v2 endpoint.
 
 components:
   securitySchemes:
+    negotiate:
+      type: http
+      scheme: negotiate
+      description: Kerberos GSSAPI (SPNEGO).
     basic:
       type: http
-      description: User/password HTTP Basic auth
-      scheme: Basic
-    gssapi:
-      type: http
-      description: GSSAPI/Kerberos HTTP auth
-      scheme: Negotiate
+      scheme: basic
+      description: A Kerberos principal name and password, checked against the KDC.
     bearer:
       type: http
-      description: Token HTTP auth
-      scheme: Bearer
+      scheme: bearer
+      description: >-
+        A token from this service's `POST /token` endpoint, or, where the
+        implementation accepts them, an OpenID Connect JWT carrying
+        `fp_principal_uuid`.
 
   parameters:
     app:
-      description: The application UUID.
       name: app
       in: path
       required: true
+      description: The application UUID.
       schema: { type: string, format: uuid }
-    kind:
-      description: The type of object.
-      name: kind
-      in: path
-      required: true
-      schema:
-        type: string
-        enum: ["object", "class", "device", "schema", "app"]
     object:
-      description: The object UUID.
       name: object
       in: path
       required: true
+      description: The object UUID.
       schema: { type: string, format: uuid }
-
-  requestBodies:
-    config:
-      description: A config snippet to store
+    class:
+      name: class
+      in: path
       required: true
-      content:
-        application/json:
-          schema: { type: object }
+      description: The class UUID.
+      schema: { type: string, format: uuid }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: false
+      description: >-
+        `*`, or one or more quoted strong ETags. The request proceeds only
+        if the entry exists (for `*`) or its ETag matches one given.
+      schema: { type: string }
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      description: >-
+        `*`, or one or more quoted ETags. The request proceeds only if the
+        entry does not exist (for `*`) or its ETag matches none given.
+      schema: { type: string }
+
+  headers:
+    ETag:
+      description: >-
+        A strong ETag for the entry, as a quoted opaque string. It changes
+        whenever the stored value changes.
+      schema: { type: string }
+      example: '"8b5a4e1c-3d2f-4a6b-9c0d-1e2f3a4b5c6d"'
+
+  responses:
+    Unauthenticated:
+      description: The request did not carry valid credentials.
+    Forbidden:
+      description: The caller lacks the permission this operation needs.
+    BadUUID:
+      description: A path segment that must be a UUID is not a valid UUID.
+    BadPrecondition:
+      description: An `If-Match` or `If-None-Match` header could not be parsed.
+    PreconditionFailed:
+      description: An `If-Match` or `If-None-Match` condition was not met.
+    Invalid:
+      description: >-
+        The value does not validate against the application's config
+        schema, or an application with server-side rules refused it.
+    SpecialConflict:
+      description: >-
+        The change conflicts with existing data. For the Registration
+        application, the change to the registration is not allowed. For
+        the Application config schema application, existing entries do not
+        validate against the new schema.
 
   schemas:
-    Application:
-      description: Information about a registered application.
-      type: object
-      required: [uuid, name]
-      properties:
-        uuid: { type: string, format: uuid }
-        name:
-          type: string
-          description: A human-readable name for the application.
-
-    ObjectRegistration:
-      description: Object registration information
+    UUID:
+      type: string
+      format: uuid
+    UUIDList:
+      type: array
+      items: { $ref: "#/components/schemas/UUID" }
+    ConfigValue:
+      description: Any JSON value. Most applications store JSON objects.
+    ObjectCreate:
       type: object
       required: [class]
       properties:
-        uuid: { type: string, format: uuid }
-        class: { type: string, format: uuid }
-
-    UuidList:
-      description: A list of UUIDs
-      type: array
-      items: { type: string, format: uuid }
-
-    Dumpfile:
-      description: Dump file for bootstrapping
+        class:
+          $ref: "#/components/schemas/UUID"
+          description: The primary class of the new object.
+        uuid:
+          $ref: "#/components/schemas/UUID"
+          description: The UUID to register. Omit to have the service create one.
+        owner:
+          $ref: "#/components/schemas/UUID"
+          description: The owning principal, or Unowned. Defaults to the caller.
+        rank:
+          description: Not allowed. The rank always follows from the class.
+          not: {}
+    Registration:
+      description: >-
+        The Registration entry for an object, held in application
+        `cb40bed5-49ad-4443-a7f5-08c75009da8f`.
       type: object
-      required: [service, version]
+      additionalProperties: false
+      required: [uuid, rank, class, deleted, owner]
       properties:
-        service:
-          description: Identifies the service this dump belongs to.
-          const: "af15f175-78a0-4e05-97c0-2a0bb82b9f3b"
-        version:
-          description: Dump file format version number.
-          const: 1
-        classes:
-          description: List of classes to create.
-          type: array
-          items:
-            type: string
-            format: uuid
-        objects:
-          description: Objects to create.
-          type: object
-          propertyNames:
-            description: The Class to create objects in.
-            type: string
-            format: uuid
-          additionalProperties:
-            description: A list of Objects to create.
-            type: array
-            items:
-              type: string
-              format: uuid
-        configs:
-          description: Config entries to create.
-          type: object
-          propertyNames:
-            description: The Application to create config entries under.
-            type: string
-            format: uuid
-          additionalProperties:
-            description: Config entries to create.
-            type: object
-            propertyNames:
-              description: The Object to create an entry for.
-              type: string
-              format: uuid
-            additionalProperties:
-              description: The config entry to create.
+        uuid:
+          $ref: "#/components/schemas/UUID"
+          description: The object's UUID. It cannot be changed.
+        rank:
+          type: integer
+          minimum: 0
+          description: 0 for an individual, 1 to 3 for a class.
+        class:
+          $ref: "#/components/schemas/UUID"
+          description: The primary class.
+        owner:
+          $ref: "#/components/schemas/UUID"
+          description: The owning principal, or Unowned.
+        deleted:
+          type: boolean
+          description: True if the object has been soft-deleted.
+        strict:
+          type: boolean
+          const: true
+          description: Always true. Reserved for mixed-rank classes.
+      example:
+        uuid: 3f0c2d2e-5b1a-4c55-9a39-0e7f1c9b6a10
+        rank: 0
+        class: 18773d6d-a70d-443a-b29a-3f1583195290
+        owner: 091e796a-65c0-4080-adff-c3ce01a65b2e
+        deleted: false
+        strict: true
+    ClassInfo:
+      type: object
+      required: [members, subclasses]
+      properties:
+        members: { $ref: "#/components/schemas/UUIDList" }
+        subclasses: { $ref: "#/components/schemas/UUIDList" }

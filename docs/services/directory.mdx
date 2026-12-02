@@ -1,0 +1,268 @@
+---
+title: Directory
+sidebar_label: Directory
+description: The Directory indexes Sparkplug births so clients can find devices by UUID, address or schema. It also holds every service URL and indexes the alerts and links devices publish.
+---
+
+import useBaseUrl from "@docusaurus/useBaseUrl";
+import OpenAPISpecRenderer from "@site/src/components/OpenAPISpecRenderer";
+import { WellKnownUUID } from "@site/src/components/WellKnownUUID";
+import { Permission } from "@site/src/components/PermissionUtils";
+import { OpenSourceExample } from "@site/src/components/OpenSourceExample";
+
+<CentralCluster hilite="directory" />
+
+<OpenSourceExample path="acs-directory" title="ACS Directory" />
+
+The Directory is the Factory+ service that tells clients where devices and services are.
+
+A Sparkplug namespace on a busy site carries thousands of devices. A device's Sparkplug address, made of its group, node and device IDs, can change when equipment is moved or reconfigured. Clients therefore identify a device by its UUID, and they need somewhere to turn that UUID into the device's current address. The Directory watches every Sparkplug birth and death on the MQTT namespace and records from them which device is on which address, whether the device is online and which schemas it uses. It also holds the URL of every Factory+ service, and is therefore the starting point for [service discovery](/docs/services/specification#discovery).
+
+<WellKnownUUID type="Service" name="Directory"
+               uuid="af4a1d66-e6f7-43c4-8a67-0fa3be2b1cf9"
+               description="The service function UUID of the Directory." />
+
+## What the Directory records
+
+The Directory keeps a record for each **device**. A device is anything that publishes a Sparkplug birth certificate, whether a Sparkplug Edge Node or a Sparkplug Device. It is identified by its device UUID, the `Instance_UUID` at the top level of its birth, as defined in the [Sparkplug conventions](/docs/data/sparkplug). Each device record holds these fields.
+
+| Field | Meaning |
+|---|---|
+| `uuid` | The device UUID. |
+| `group_id`, `node_id`, `device_id` | The Sparkplug address of the device's most recent birth. `device_id` is the empty string when the device is an Edge Node. |
+| `online` | True from the device's birth until its death. |
+| `last_change` | When the device last came online or went offline. |
+| `top_schema` | The `Schema_UUID` at the top level of the most recent birth, or `null` if there was none. |
+| `schemas` | Every schema UUID that appears anywhere in the most recent birth. |
+
+The Directory also records which device most recently used each Sparkplug address, holds the URL of each service for [service discovery](#service-discovery), and indexes the [alerts and links](#alerts-and-links) that devices publish in their births.
+
+A device keeps its UUID when it changes between being an Edge Node and being a Sparkplug Device, and when it moves from one address to another. The Directory follows the device in both cases, because each record is keyed by the UUID and not by the address.
+
+## Reading Sparkplug
+
+A Directory subscribes to `spBv1.0/#`, the whole Sparkplug namespace. It reads birth, death and data messages from every group, and therefore needs MQTT read access to the whole namespace.
+
+### Births
+
+Each NBIRTH or DBIRTH starts a new session for the device on that address. The new session ends any earlier session for the same device or the same address. The Directory reads each birth as follows.
+
+1. If the payload's top-level `uuid` is the Factory+ UUID `11ad7b32-1d32-4c4a-b0c9-fa049208939a`, the birth follows the Factory+ conventions and the Directory reads its metrics. Otherwise the Directory MUST ignore all the metrics in it, because their names carry no defined meaning.
+2. The device UUID is the value of the top-level `Instance_UUID` metric. If a birth has no top-level `Instance_UUID`, the Directory allocates a UUID to the Sparkplug address and uses it as the device UUID. Every non-Factory+ birth is handled this way. The Directory MUST give the same address the same allocated UUID every time. A device without its own UUID then keeps a stable identity for as long as it stays on the same address.
+3. If the top-level `Instance_UUID` is not a well-formed UUID, the Directory does not record the birth.
+4. If the birth has a top-level `Schema_UUID` metric, its value becomes the device's `top_schema`.
+5. Every metric whose final name segment is `Schema_UUID`, at any depth, adds its value to the device's `schemas`. A device built from nested schemas, such as an axis inside a machine, is therefore found under each of those schemas.
+6. Branches that follow the Alert or Link schema are indexed as [alerts and links](#alerts-and-links).
+
+The schemas, alerts and links recorded for a device always come from its most recent birth. A schema used in an earlier birth but not in the latest one no longer counts for that device.
+
+### Deaths
+
+An NDEATH ends the session of the Edge Node and of every Sparkplug Device under it, and all of them are marked offline. A DDEATH ends the session of that one Sparkplug Device.
+
+### Data
+
+A Directory does not need DATA messages to keep its records, but it reads them for two reasons.
+
+- An alert's `Active` metric changes in DATA, and the Directory follows these updates to keep each alert's `active` state current. It matches the metric by name or by Sparkplug alias.
+- A DATA message from an address with no recorded birth means the Directory missed that birth, for example because it was not running. A Directory SHOULD then ask the Edge Node to rebirth so that it can read the birth. A Directory SHOULD rate-limit its rebirth requests to the same node, because the device may be broken or another host application may already be asking. The request goes through [Command Escalation](/docs/services/command-escalation), and Command Escalation checks that the Directory has permission to rebirth that node.
+
+When a Directory starts, it cannot know which deaths it missed while it was stopped. It SHOULD therefore treat every device as offline until it sees a new birth, rather than report devices online that may have gone.
+
+## Lookups
+
+All lookups use `GET` under `/v1` on the Directory's service URL. Device, address, schema and service lookups are open to any authenticated principal. Alert and link lookups are filtered by permission.
+
+A path parameter that must be a UUID but is not a well-formed one gets `410` because no resource can ever exist at that path, as the [service specification](/docs/services/specification) requires.
+
+The [HTTP API](#http-api) section at the end specifies every endpoint in full.
+
+### Devices
+
+- `GET /v1/device` lists the UUID of every device the Directory has a record for, online or offline.
+- `GET /v1/device/{uuid}` returns the record for one device, or 404 if there is none.
+- `GET /v1/search` returns the full record of every device. Query parameters are reserved for filtering in a later version. A client MUST NOT rely on them to narrow the result.
+- `GET /v1/device/{uuid}/history` is reserved for the device's session history. It is not implemented, and a Directory that keeps no history returns 404 for every device.
+
+To publish to or subscribe to a device, a client looks it up by UUID. The client then builds the Sparkplug topic from `group_id`, `node_id` and `device_id`. If `device_id` is the empty string, the device is an Edge Node and uses the NBIRTH, NDATA, NCMD and NDEATH topics. Otherwise it is a Sparkplug Device and uses the DBIRTH, DDATA, DCMD and DDEATH topics.
+
+### Addresses
+
+The address lookups walk the Sparkplug namespace from the top. Each returns an object with up to three properties. `address` is the address with its levels joined by `/`. `uuid` is the device that most recently published a birth there, and appears for Edge Node and Device addresses only. `children` lists the names of the next level down.
+
+| Request | Returns |
+|---|---|
+| `GET /v1/address` | `address` is the empty string and `children` lists every Group ID seen. |
+| `GET /v1/address/{group}` | `children` lists the Node IDs of every Edge Node that has published an NBIRTH in the group. 404 if there are none. |
+| `GET /v1/address/{group}/{node}` | `uuid` is the device that most recently published an NBIRTH on this address. `children` lists the Device IDs seen under the node, and is left out when there are none. 404 if no NBIRTH has been seen. |
+| `GET /v1/address/{group}/{node}/{device}` | `uuid` is the device that most recently published a DBIRTH on this address. 404 if none has been seen. |
+
+For example, `GET /v1/address/Plant1/Cell4` might return:
+
+```json
+{
+    "address": "Plant1/Cell4",
+    "uuid": "5f1c7a2e-3b9d-4e8a-a6c4-2d7e9b0f1a3c",
+    "children": ["Spindle", "Coolant"]
+}
+```
+
+### Schemas
+
+- `GET /v1/schema` lists every schema UUID the Directory has seen in any birth.
+- `GET /v1/schema/{uuid}/devices` lists the devices whose most recent birth contains the schema at any depth. Offline devices are included. An unknown schema gives an empty list.
+
+With these lookups a client can find, for example, every device that reports a particular kind of power meter, wherever it sits on the namespace.
+
+## Service discovery
+
+The Directory holds one URL for each service function, keyed by the service UUID, and answers the lookups that every Factory+ client uses to find a service.
+
+- `GET /v1/service` lists the service UUIDs that have a URL.
+- `GET /v1/service/{uuid}` returns a JSON array with at most one entry. The entry has `url`, the service URL, and `device`, the UUID of the service's Sparkplug device or `null`. An empty array means the service is not registered.
+
+```json
+[
+    {
+        "device": null,
+        "url": "https://files.example.com/"
+    }
+]
+```
+
+A Directory SHOULD also hold a record for itself. `GET /v1/service/af4a1d66-e6f7-43c4-8a67-0fa3be2b1cf9` then returns the Directory's own URL and device UUID.
+
+How URLs get into the Directory is implementation-defined. An implementation MAY load them from its deployment configuration. It MAY offer an administrative interface for registering them. It MAY accept the legacy `Service_URL` metric from a service's [Sparkplug birth](/docs/services/specification#sparkplug-presence). Whatever the method, a Directory MUST hold no more than one URL per service. A new registration for a service replaces the old one.
+
+A Directory MAY rewrite the URLs it returns so that they work from the network the request came from. For example, it can replace an internal hostname with the public one when the request arrived through a reverse proxy.
+
+## Alerts and links
+
+Devices can publish alerts and links as branches of their birth certificates. An **alert** is a condition a device can raise, such as a fault or a warning. Each kind of alert is identified by an alert type UUID. A **link** is a typed relationship from one object to another, such as from an alert to the device that caused it. The branches are defined in [Alerts and links](/docs/data/alerts-and-links). The Directory indexes them so that a client can find every active alert on the site, or every link to an object, without subscribing to every device.
+
+:::info[Provisional]
+The alert and link lookups are provisional. Their response shapes may change in a later version of the Directory API.
+:::
+
+### How the Directory reads them
+
+- An **alert** is any branch of a Factory+ birth that has an `Instance_UUID` and whose `Schema_UUID` is the Alert schema `8853aa15-2228-4309-b98e-e086cefbc72c`. The `Instance_UUID` is the alert's UUID. The `Type` metric gives its alert type, and the `Active` metric gives its state. The Directory follows `Active` in DATA messages and records when it last changed.
+- A **link** is any branch that has an `Instance_UUID` and whose `Schema_UUID` is the Link schema `b3c4b273-9528-45de-8842-9f77c9ef272a`. The `Relation` metric gives the link relation UUID, and the `Target` metric gives the UUID the link points to. The link's source is the `Instance_UUID` of the nearest enclosing branch that has both a `Schema_UUID` and an `Instance_UUID`. A link inside an alert's `Links` folder therefore starts from that alert.
+- If a device rebirths without an alert or link it published before, the Directory stops returning that alert or link.
+
+### Lookups
+
+| Request | Returns |
+|---|---|
+| `GET /v1/alert` | Every current alert the caller may read, active or not. |
+| `GET /v1/alert/active` | The active alerts the caller may read. |
+| `GET /v1/alert/type/{type}` | The alerts of one type that the caller may read. |
+| `GET /v1/alert/type/{type}/active` | The active alerts of one type that the caller may read. |
+| `GET /v1/alert/{uuid}` | One alert, with `uuid`, `device`, `type`, `metric`, `active`, `last_change` and `links`. `links` holds the UUIDs of the links whose source is the alert. |
+| `GET /v1/link` | The UUIDs of every link the caller may read. |
+| `GET /v1/link/device/{device}` | The links published by one device. |
+| `GET /v1/link/source/{uuid}` | The links that start from one object. |
+| `GET /v1/link/relation/{relation}` | The links that use one relation. |
+| `GET /v1/link/target/{uuid}` | The links that point to one object. |
+| `GET /v1/link/{uuid}` | One link, with `uuid`, `device`, `source`, `relation` and `target`. |
+
+The alert lists return full alert records. The link lists return link UUIDs, and the client reads each link one at a time.
+
+### Permissions
+
+Because alerts and links can reveal what is happening on equipment, the Directory returns only those the caller is allowed to read. It decides this from the caller's grants of the permissions below. A [grant](/docs/identity/authorisation) whose target is the wildcard covers every type, relation or device.
+
+- A caller may read an alert if it holds either **Read alerts of type** on the alert's type or **Read alerts from device** on the device that published it.
+- A caller may read a link if it holds either **Read Links by relation** on the link's relation or **Read Links from device** on the device that published it.
+- The list lookups MUST leave out every alert and link the caller may not read.
+- A single-item lookup for an alert or link the caller may not read MUST return 404, the same response as for one that does not exist. Otherwise a caller could learn which alerts and links exist.
+- If the Directory cannot get the caller's permissions, the list lookups return 503. This happens, for example, when the Auth service is unreachable.
+
+## Change notification
+
+The Directory announces changes through `Last_Changed` metrics on its own Sparkplug Node. This mechanism is [change-notify version 0](/docs/services/notify#version-0-last_changed-metrics) and is deprecated for new services. The Directory still uses it because it has no notify/v2 interface. A client that needs to follow the Directory subscribes to these metrics and then reads the detail from the HTTP API.
+
+The Directory publishes a [service birth](/docs/services/specification#sparkplug-presence). The birth carries the Service schema, the Directory's own `Instance_UUID`, the Directory `Service_UUID` and the `Last_Changed` folder. The Directory has no fixed Sparkplug address. To find it, a client looks up the Directory's own service record and takes the `device` UUID. The client then looks up that UUID with `GET /v1/device/{uuid}`.
+
+| Metric | Type | Published when |
+|---|---|---|
+| `Last_Changed/Device_UUID` | UUID | A device comes online after being offline or unknown, moves to a new address, or goes offline. The value is the device UUID. |
+| `Last_Changed/Device_Address` | String | An address gets a different device, comes online, or goes offline. The value is the address with its levels joined by `/`. |
+| `Last_Changed/Schema_Usage` | UUID | A device's birth adds or drops a schema compared with its previous birth. One value is published for each schema whose device list changed. |
+| `Last_Changed/Service` | UUID | A service URL is registered or changed. The value is the service UUID. |
+| `Last_Changed/Alert_Type` | UUID | An alert is recorded or changes. The value is the alert type. |
+| `Last_Changed/Link_Relation` | UUID | A link is recorded or changes. The value is the link relation. |
+
+A Directory SHOULD publish a notice only when something a client can read from the HTTP API has changed. A routine rebirth of a device that was already online at the same address changes nothing and SHOULD NOT produce a notice. This matters because a rebirth request makes every device under a node rebirth at once, and those rebirths would otherwise flood MQTT with notices nobody needs.
+
+## Limits of the design
+
+- **No reliable online state.** Sparkplug host applications normally use STATE messages to know when they may have missed messages. The Directory does not use them, and while it is disconnected its view of the namespace drifts from the truth. A missed death is not noticed until the device publishes again. For this reason the Directory treats every device as offline when it starts and asks unknown devices to rebirth.
+- **Address collisions.** If two devices publish on the same Sparkplug address at the same time, the Directory records whichever birth it saw last, and the records for that address are then unreliable. Because the Directory cannot detect or prevent this, each site needs to make sure its addresses are unique.
+- **Identity without an Instance_UUID.** A device that publishes no `Instance_UUID` gets a UUID tied to its address. If the device moves to another address, it gets a different UUID. If another device takes over the address, that device inherits the UUID. Devices SHOULD publish their own `Instance_UUID` to avoid this.
+- **No history.** The Directory holds each device's current state, not a history of its sessions.
+- **No access control on the namespace.** Any authenticated principal can list every device, address, schema and service. A site cannot use the Directory to hide the existence of devices from some principals.
+
+## Well-known UUIDs
+
+<WellKnownUUID type="Schema" name="Service"
+               uuid="05688a03-730e-4cda-9932-172e2c62e45c"
+               description="The top-level schema of a service's Sparkplug birth, including the Directory's own." />
+
+<WellKnownUUID type="Schema" name="Alert"
+               uuid="8853aa15-2228-4309-b98e-e086cefbc72c"
+               description="Branches with this schema are indexed as alerts." />
+
+<WellKnownUUID type="Schema" name="Link"
+               uuid="b3c4b273-9528-45de-8842-9f77c9ef272a"
+               description="Branches with this schema are indexed as links." />
+
+### Permissions
+
+<Permission type="Permission Group" name="Directory permission"
+            uuid="58b5da47-d098-44f7-8c1d-6e4bd800e718"
+            description="The group of permissions the Directory recognises. The Directory reads its callers' grants for this group." />
+
+<Permission name="Read alerts of type"
+            uuid="7b096c2f-9f0e-4da4-a644-5bd647a530f6"
+            description="Read alerts whose type is the target." />
+
+<Permission name="Read alerts from device"
+            uuid="7e25ba20-f118-41da-a438-a7205f33b232"
+            description="Read alerts published by the target device." />
+
+<Permission name="Read Links by relation"
+            uuid="5a8defab-635f-46fa-8d1a-fbecaa1c2428"
+            description="Read links whose relation is the target." />
+
+<Permission name="Read Links from device"
+            uuid="b3dbdd15-f049-4a24-8ed3-9204537b8a22"
+            description="Read links published by the target device." />
+
+<Permission name="Publish alerts of type"
+            uuid="8bceb6c8-d330-4130-a732-8db4993234b1"
+            description="Defined to control which principals may publish alerts of the target type. The Directory does not check it." />
+
+<Permission name="Advertise service"
+            uuid="4db4c39a-f18d-4e83-aeb0-5af2c14ddc2b"
+            description="Register a URL for the target service. An implementation that lets services register their own URLs MAY use it." />
+
+<Permission name="Manage service advert for owner"
+            uuid="97dcf2a1-7f4b-476c-b561-e40fc42440ee"
+            status="deprecated"
+            description="Register a service URL on behalf of the target principal. Deprecated because the Directory API has no endpoint that uses it." />
+
+<Permission name="Override service advert permissions"
+            uuid="3bda2ab2-4128-463d-83c9-16b976a8d83e"
+            status="deprecated"
+            description="Register a URL for the target service on behalf of a principal that lacks Advertise service. Deprecated because the Directory API has no endpoint that uses it." />
+
+## HTTP API
+
+<OpenAPISpecRenderer url={useBaseUrl('/spec/directory.yaml')} text={'the Directory'} />
+
+:::note[In ACS]
+The ACS Directory registers service URLs from a dump that its deployment loads through a `POST /load` endpoint only the root principal may call. It does not read `Service_URL` from births.
+
+The ACS Directory answers a malformed UUID in the path with `404` instead of `410`. On the list routes it answers with an empty list. This is a known deviation still to be fixed.
+:::

@@ -1,0 +1,1171 @@
+openapi: 3.1.0
+
+info:
+    title: Factory+ Data Access service
+    version: 1.0.0
+    description: >
+        The Data Access service defines, finds and downloads datasets: named
+        selections of the recorded history of Factory+ devices. Dataset
+        definitions and metadata are held in the Configuration Store, and
+        the service checks every request against the caller's grants from
+        the Auth service. All routes on this page are relative to the
+        service URL found in the Directory for the Data Access service
+        function, 06cee697-29d3-4972-9479-bc392e24946e, under the /v1
+        prefix. Every date-time in a request or response is an ISO 8601
+        string in UTC. Every time window is start-inclusive and
+        end-exclusive, written [from, to).
+
+        Errors come in three shapes. A refusal the client can act on is a
+        JSON object with a stable `error` code, a `message` and sometimes
+        more fields. A refusal of a download body is a JSON object with an
+        `error` string only. Any other failure (a missing permission, an
+        unknown dataset) has a plain-text body, so a client must decide
+        what happened from the status code. A UUID in the path that is not
+        a well-formed UUID gets 410, with a plain-text body.
+
+servers:
+    -   url: /v1
+        description: Data Access API v1
+
+security:
+    - basic: []
+    - negotiate: []
+    - bearer: []
+
+tags:
+    -   name: Metadata
+        description: Find datasets and read their names, windows and classifications.
+    -   name: Data
+        description: Download dataset contents, and read bucketed summaries for timelines.
+    -   name: Structure
+        description: Create, read and change what a dataset contains.
+    -   name: Sources
+        description: Lists of what a caller may build datasets from.
+
+paths:
+    /metadata:
+        get:
+            tags: [Metadata]
+            summary: List the structurally valid datasets the caller may read.
+            description: >
+                Without `include` the answer is an array of dataset UUIDs. With
+                `include` the answer is an array of objects, each holding
+                `uuid` and the fields asked for, with the values
+                GET /metadata/{uuid} gives for them. The list includes the
+                default dataset of every device the caller holds Build
+                datasets from device on. Structurally invalid datasets are
+                left out.
+            operationId: list_metadata
+            parameters:
+                -   name: include
+                    in: query
+                    required: false
+                    description: >
+                        A comma-separated list of the fields name, from, to,
+                        function, metadata and device_deleted. The parameter
+                        may be repeated. `uuid` is accepted and changes
+                        nothing, and an empty value gives objects with `uuid`
+                        alone. `parts` is not available here.
+                    schema: { type: string }
+                    example: name,from,to
+            responses:
+                "200":
+                    description: The datasets the caller may read.
+                    content:
+                        application/json:
+                            schema:
+                                anyOf:
+                                    - $ref: "#/components/schemas/uuid-list"
+                                    -   type: array
+                                        items: { $ref: "#/components/schemas/metadata-entry" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "422":
+                    description: >
+                        An unknown field in `include`. The `error` code is
+                        `invalid_include`, `unknown` lists the fields that
+                        were not recognised and `fields` lists the valid ones.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/refusal" }
+
+    /metadata/{uuid}:
+        parameters:
+            - $ref: "#/components/parameters/dataset"
+        get:
+            tags: [Metadata]
+            summary: Read the metadata of one dataset.
+            description: Requires Read dataset on the dataset.
+            operationId: get_metadata
+            responses:
+                "200":
+                    description: The dataset's metadata.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/metadata" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "403": { $ref: "#/components/responses/forbidden" }
+                "404": { $ref: "#/components/responses/not-found" }
+                "410": { $ref: "#/components/responses/bad-uuid" }
+
+    /metadata/{uuid}/contents:
+        parameters:
+            - $ref: "#/components/parameters/dataset"
+        get:
+            tags: [Metadata]
+            summary: List the devices and metrics a download of the dataset reads.
+            description: >
+                Requires Read dataset on the dataset and nothing on the
+                devices. The dataset is resolved in the same way as for a
+                download, so the answer lists exactly what a download reads.
+                A device reached through both history stores appears once for
+                each.
+            operationId: get_contents
+            responses:
+                "200":
+                    description: The dataset's contents.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/contents" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "403": { $ref: "#/components/responses/forbidden" }
+                "404": { $ref: "#/components/responses/not-found" }
+                "410": { $ref: "#/components/responses/bad-uuid" }
+
+    /metadata/{uuid}/name:
+        parameters:
+            - $ref: "#/components/parameters/dataset"
+        put:
+            tags: [Metadata]
+            summary: Set a dataset's name.
+            description: >
+                Requires Edit dataset. The name is trimmed and written to the
+                dataset's General Information entry, keeping its other
+                fields.
+            operationId: put_name
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [name]
+                            properties:
+                                name: { type: string, minLength: 1 }
+            responses:
+                "204": { description: The name was written. }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "403": { $ref: "#/components/responses/forbidden" }
+                "404": { $ref: "#/components/responses/not-found" }
+                "410": { $ref: "#/components/responses/bad-uuid" }
+                "409": { $ref: "#/components/responses/default-dataset" }
+                "422": { $ref: "#/components/responses/bad-body" }
+
+    /metadata/{uuid}/tags:
+        parameters:
+            - $ref: "#/components/parameters/dataset"
+        put:
+            tags: [Metadata]
+            summary: Set a dataset's tags.
+            description: Requires Edit dataset. An empty list removes the entry.
+            operationId: put_tags
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [tags]
+                            properties:
+                                tags:
+                                    type: array
+                                    items: { type: string }
+            responses:
+                "204": { description: The tags were written. }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "403": { $ref: "#/components/responses/forbidden" }
+                "404": { $ref: "#/components/responses/not-found" }
+                "410": { $ref: "#/components/responses/bad-uuid" }
+                "409": { $ref: "#/components/responses/default-dataset" }
+                "422": { $ref: "#/components/responses/bad-body" }
+
+    /metadata/{uuid}/labels:
+        parameters:
+            - $ref: "#/components/parameters/dataset"
+        put:
+            tags: [Metadata]
+            summary: Set an equipment dataset's device labels.
+            description: >
+                Requires Edit dataset. The labels map a component dataset UUID
+                to a label string. An empty object removes the entry.
+            operationId: put_labels
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [labels]
+                            properties:
+                                labels:
+                                    type: object
+                                    additionalProperties: { type: string }
+            responses:
+                "204": { description: The labels were written. }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "403": { $ref: "#/components/responses/forbidden" }
+                "404": { $ref: "#/components/responses/not-found" }
+                "410": { $ref: "#/components/responses/bad-uuid" }
+                "409": { $ref: "#/components/responses/default-dataset" }
+                "422": { $ref: "#/components/responses/bad-body" }
+
+    /metadata/{uuid}/kind:
+        parameters:
+            - $ref: "#/components/parameters/dataset"
+        put:
+            tags: [Metadata]
+            summary: Set a dataset's kind.
+            description: >
+                Requires Edit dataset. Makes the dataset a direct member of
+                one kind class and removes it from the others. `null` removes
+                it from all of them. The kinds are MES equipment
+                (4c93ddc1-e610-4efe-91e3-a355f9ba1a09), Run
+                (3c866b35-66a1-4cb8-8db2-dae284883cf8), MES operation
+                (bd0354eb-b8f7-4bd9-8407-0588e545603c) and MES product
+                (4a089748-b26b-4f12-8f1a-164bfba97809).
+            operationId: put_kind
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [kind]
+                            properties:
+                                kind:
+                                    oneOf:
+                                        -   type: string
+                                            enum:
+                                                - 4c93ddc1-e610-4efe-91e3-a355f9ba1a09
+                                                - 3c866b35-66a1-4cb8-8db2-dae284883cf8
+                                                - bd0354eb-b8f7-4bd9-8407-0588e545603c
+                                                - 4a089748-b26b-4f12-8f1a-164bfba97809
+                                        -   type: "null"
+            responses:
+                "204": { description: The kind was written. }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "403": { $ref: "#/components/responses/forbidden" }
+                "404": { $ref: "#/components/responses/not-found" }
+                "410": { $ref: "#/components/responses/bad-uuid" }
+                "409": { $ref: "#/components/responses/default-dataset" }
+                "422": { $ref: "#/components/responses/bad-body" }
+
+    /metadata/{uuid}/run:
+        parameters:
+            - $ref: "#/components/parameters/dataset"
+        put:
+            tags: [Metadata]
+            summary: Replace a dataset's run details.
+            description: Requires Edit dataset. The body replaces the Run metadata entry.
+            operationId: put_run
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema: { type: object }
+            responses:
+                "204": { description: The run details were written. }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "403": { $ref: "#/components/responses/forbidden" }
+                "404": { $ref: "#/components/responses/not-found" }
+                "410": { $ref: "#/components/responses/bad-uuid" }
+                "409": { $ref: "#/components/responses/default-dataset" }
+                "422": { $ref: "#/components/responses/bad-body" }
+        patch:
+            tags: [Metadata]
+            summary: Change a dataset's run details with a JSON merge patch.
+            description: >
+                Requires Edit dataset. The body is a JSON merge patch (RFC
+                7396) applied to the Run metadata entry, so two edits to
+                different fields both stick.
+            operationId: patch_run
+            requestBody:
+                required: true
+                content:
+                    application/merge-patch+json:
+                        schema: { type: object }
+                    application/json:
+                        schema: { type: object }
+            responses:
+                "204": { description: The patch was applied. }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "403": { $ref: "#/components/responses/forbidden" }
+                "404": { $ref: "#/components/responses/not-found" }
+                "410": { $ref: "#/components/responses/bad-uuid" }
+                "409": { $ref: "#/components/responses/default-dataset" }
+                "422": { $ref: "#/components/responses/bad-body" }
+
+    /data/{uuid}:
+        parameters:
+            - $ref: "#/components/parameters/dataset"
+        post:
+            tags: [Data]
+            summary: Download the contents of a dataset as CSV.
+            description: >
+                Requires Read dataset. The dataset is resolved into a list of
+                device sources, each with a time window narrowed by every
+                session above it, and every reading in those windows is
+                streamed back as one CSV file named `<dataset UUID>.csv`. The
+                request window narrows each source's window and never widens
+                it. Every source must end up with both a start and an end, so
+                a dataset with no time window of its own needs `from` and `to`
+                in the body. The columns are device, metric, timestamp, value,
+                unit, path, device_uuid, instance_uuid, schema_uuid and type,
+                in that order. New columns are only ever added at the end.
+            operationId: download
+            requestBody:
+                required: false
+                content:
+                    application/json:
+                        schema: { $ref: "#/components/schemas/download-request" }
+            responses:
+                "200":
+                    description: The dataset's readings.
+                    content:
+                        text/csv:
+                            schema: { type: string }
+                            example: |
+                                device,metric,timestamp,value,unit,path,device_uuid,instance_uuid,schema_uuid,type
+                                Press_1,Current_AC,2026-11-03T09:00:00.120Z,12.5,A,Characteristics/Current_AC,55555555-5555-5555-5555-555555555555,1e74e2b2-44a3-44ff-8b2c-8c14a5f15c0b,88888888-8888-8888-8888-888888888888,double
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "403": { $ref: "#/components/responses/forbidden" }
+                "404": { $ref: "#/components/responses/not-found" }
+                "410": { $ref: "#/components/responses/bad-uuid" }
+                "422":
+                    description: >
+                        The body is not acceptable: an invalid filter, an
+                        invalid or reversed window, a window outside the
+                        dataset's own, or no window for a dataset that has
+                        none. The body says what to change.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/download-error" }
+                "503":
+                    description: >
+                        The dataset reads the UNS history and this
+                        installation has none (`uns_unavailable`).
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/refusal" }
+
+    /series:
+        post:
+            tags: [Data]
+            summary: Read bucketed counts, means and last-data times for timelines. OPTIONAL.
+            description: >
+                This route is OPTIONAL. A service that does not offer it
+                answers 404, as for any route it does not have, so a client
+                MUST be ready to do without it. Returns, for a set of devices or for one dataset over a time
+                window, the number of points each device wrote per bucket,
+                the mean of chosen metrics per bucket, and each device's
+                newest data time. A dataset request needs Read dataset on the
+                dataset and covers its devices within the dataset's windows.
+                A device request needs Build datasets from device on each
+                device. Devices the caller may not read are listed in
+                `denied` and left out, and the request fails only when every
+                device is denied. Bucket times are epoch milliseconds of the
+                bucket start, and each bucket is [start, next start). Limits
+                on devices, metrics, buckets and spans are set by the
+                implementation, and a request over a limit gets 413 or 422
+                naming the limit. Buckets up to 6h align to UTC. 1d and 1w
+                buckets follow the local calendar of a time zone that the
+                installation sets, so a day can be 23 or 25 hours long when
+                the clocks change.
+            operationId: series
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema: { $ref: "#/components/schemas/series-request" }
+            responses:
+                "200":
+                    description: The bucketed series.
+                    headers:
+                        Cache-Control:
+                            description: >
+                                `private, max-age=300` when the window ends well
+                                before the query time and nothing is pending,
+                                `no-store` otherwise.
+                            schema: { type: string }
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/series-response" }
+                "400":
+                    description: The body is not valid JSON, or not a JSON object (`bad_request`).
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/refusal" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "403": { $ref: "#/components/responses/forbidden" }
+                "404": { $ref: "#/components/responses/not-found" }
+                "413":
+                    description: >
+                        Too many devices (`too_many_devices`) or mean metrics
+                        (`too_many_metrics`), or a body that is too large
+                        (`too_large`). `limit` gives the limit.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/refusal" }
+                "422":
+                    description: >
+                        The request is not valid (`invalid_request`). The
+                        message says what to change, and `limit` or `every`
+                        suggests a value where one applies.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/refusal" }
+                "500": { description: The history store failed a query part way through. }
+                "503":
+                    description: >
+                        The history store or the Auth service cannot be
+                        reached, or too many queries are waiting (with
+                        `Retry-After`), or the request reads the UNS history
+                        and this installation has none (`uns_unavailable`,
+                        JSON).
+                "504": { description: The request or one of its queries took longer than its time limit. }
+
+    /coverage/status:
+        get:
+            tags: [Data]
+            summary: Read the state of the service's count summary. OPTIONAL.
+            description: >
+                This route is OPTIONAL. A service that does not offer it
+                answers 404, as for any route it does not have. An
+                implementation that keeps a summary of point counts, to
+                answer long timelines quickly, MAY report its state here.
+                Any authenticated caller may read `enabled`, `ready`, `stale`
+                and `error`. Further fields describe data across every device
+                and are implementation-defined, so they are shown only to a
+                caller with Build datasets from device on every device (a
+                wildcard grant). When the UNS history has its own summary,
+                `uns` holds its state in the same shape.
+            operationId: coverage_status
+            responses:
+                "200":
+                    description: The summary's state.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/coverage-status" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+
+    /structure:
+        get:
+            tags: [Structure]
+            summary: List the datasets whose structure the caller may read.
+            description: >
+                Those the caller holds Edit dataset on, and the default
+                dataset of every device the caller holds Build datasets from
+                device on. Unlike GET /metadata, this includes structurally
+                invalid datasets, so they can be found and fixed.
+            operationId: list_structure
+            responses:
+                "200":
+                    description: Dataset UUIDs.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/uuid-list" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+        post:
+            tags: [Structure]
+            summary: Create a dataset.
+            description: >
+                The caller needs the source permission on everything the new
+                dataset reads (Build datasets from device on a device, Include
+                in union on each union component, Use for session on a
+                session's source), and nothing else. An empty union names no
+                source, so it needs Create dataset on the Union components
+                app instead. The service creates a Dataset object owned by the
+                caller, writes the config under the structure's app, and
+                answers with the new dataset's UUID as a JSON string. Metric
+                entries given as `{ "path" }` are converted to `{ "instance",
+                "metric" }` before they are stored.
+            operationId: create_dataset
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema: { $ref: "#/components/schemas/structure-definition" }
+                        examples:
+                            metrics-by-path:
+                                summary: A UNS device metrics dataset named by path
+                                value:
+                                    structure: bd9550fb-ef75-4523-81d6-25dd32c22925
+                                    config:
+                                        source: 55555555-5555-5555-5555-555555555555
+                                        metrics:
+                                            - { path: Axes/X/Position/Actual }
+                                            - { path: Switch_Closed }
+                            session:
+                                summary: A session over another dataset
+                                value:
+                                    structure: 8754c000-3778-4ae6-b2b8-bbcd959bb775
+                                    config:
+                                        source: 575769eb-8e9a-541e-b339-34db16415672
+                                        from: "2026-11-03T06:00:00.000Z"
+                                        to: "2026-11-03T14:00:00.000Z"
+            responses:
+                "200":
+                    description: The new dataset's UUID.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/uuid" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "403": { $ref: "#/components/responses/forbidden" }
+                "409":
+                    description: >
+                        `use_default_dataset`: the structure is UNS device, and
+                        the device already has its default dataset. `dataset`
+                        gives its UUID and `device` names the device.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/refusal" }
+                "422":
+                    description: >
+                        `structure_retired` (the structure can no longer be
+                        created, and `use` lists the structures to use
+                        instead), `device_required` (the source of a UNS kind
+                        is not a device) or `placement_required` (the device
+                        has no ISA-95 placement), as JSON. A config of the
+                        wrong shape, or a metric path that does not resolve,
+                        gets a plain-text 422.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/refusal" }
+                "503":
+                    description: >
+                        `uns_unavailable` (JSON): this installation has no UNS
+                        history, so it cannot make datasets that read it.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/refusal" }
+
+    /structure/{uuid}:
+        parameters:
+            - $ref: "#/components/parameters/dataset"
+        get:
+            tags: [Structure]
+            summary: Read a dataset's structure.
+            description: >
+                Requires Edit dataset, or Build datasets from device on the
+                device when the dataset is a default dataset. A structurally
+                invalid dataset answers with the invalid-dataset UUID as
+                `structure` and `null` as `config`.
+            operationId: get_structure
+            responses:
+                "200":
+                    description: The structure. The body does not hold the dataset UUID.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/structure-definition" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "403": { $ref: "#/components/responses/forbidden" }
+                "404": { $ref: "#/components/responses/not-found" }
+                "410": { $ref: "#/components/responses/bad-uuid" }
+        put:
+            tags: [Structure]
+            summary: Change a dataset's structure.
+            description: >
+                Requires Edit dataset on the dataset and the source permission
+                on everything the new config reads. A valid dataset keeps its
+                structure, so a different `structure` gets 409. A structurally
+                invalid dataset has every structural entry removed and is
+                written anew, so a deprecated structure or a UNS device
+                structure is refused as it is on create. The new config is
+                checked in full before anything is removed, so a refused
+                request leaves the dataset as it was. Answers with the
+                dataset's UUID as a JSON string.
+            operationId: put_structure
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema: { $ref: "#/components/schemas/structure-definition" }
+            responses:
+                "200":
+                    description: The dataset's UUID.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/uuid" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "403": { $ref: "#/components/responses/forbidden" }
+                "404": { $ref: "#/components/responses/not-found" }
+                "410": { $ref: "#/components/responses/bad-uuid" }
+                "409":
+                    description: >
+                        `default_dataset` (a default dataset cannot be
+                        changed) or `use_default_dataset` (the change would
+                        make a second whole-device dataset for a device), as
+                        JSON, or a plain-text 409 for a change of structure.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/refusal" }
+                "422":
+                    description: >
+                        As for POST /structure. `structure_retired` applies
+                        only when an invalid dataset is rewritten.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/refusal" }
+                "503":
+                    description: "`uns_unavailable`, as for POST /structure."
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/refusal" }
+
+    /union-sources:
+        get:
+            tags: [Sources]
+            summary: List the valid datasets the caller may include in a union.
+            description: Datasets the caller holds Include in union on.
+            operationId: list_union_sources
+            responses:
+                "200":
+                    description: Dataset UUIDs.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/uuid-list" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+
+    /session-sources:
+        get:
+            tags: [Sources]
+            summary: List the valid datasets the caller may use as a session source.
+            description: Datasets the caller holds Use for session on.
+            operationId: list_session_sources
+            responses:
+                "200":
+                    description: Dataset UUIDs.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/uuid-list" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+
+    /sparkplug-sources/{uuid}/metrics:
+        parameters:
+            -   name: uuid
+                in: path
+                required: true
+                description: The device UUID.
+                schema: { $ref: "#/components/schemas/uuid" }
+        get:
+            tags: [Sources]
+            summary: List the metrics of a device that a metrics dataset can select.
+            description: >
+                Requires Build datasets from device on the device. Lists every
+                metric in the device's origin map that is recorded to the
+                historian, since nothing else can be read back. A device with
+                no origin map gives an empty list.
+            operationId: list_device_metrics
+            responses:
+                "200":
+                    description: The device's selectable metrics.
+                    content:
+                        application/json:
+                            schema:
+                                type: array
+                                items: { $ref: "#/components/schemas/device-metric" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "403": { $ref: "#/components/responses/forbidden" }
+                "410": { $ref: "#/components/responses/bad-uuid" }
+
+    /delete/{uuid}:
+        parameters:
+            - $ref: "#/components/parameters/dataset"
+        get:
+            tags: [Structure]
+            summary: Delete a dataset.
+            description: >
+                This route deletes with a GET request. Requires Delete dataset.
+                The delete is refused while any other dataset still refers to
+                this one, and nothing is written when it is refused. Otherwise
+                the service removes the class relationships the dataset owns
+                and deletes the dataset object, and answers with the deleted
+                UUID as a JSON string.
+            operationId: delete_dataset
+            responses:
+                "200":
+                    description: The deleted dataset's UUID.
+                    content:
+                        application/json:
+                            schema: { $ref: "#/components/schemas/uuid" }
+                "401": { $ref: "#/components/responses/unauthenticated" }
+                "403": { $ref: "#/components/responses/forbidden" }
+                "409":
+                    description: >
+                        `default_dataset` (a default dataset cannot be
+                        deleted) or `dataset_in_use` (other datasets refer to
+                        this one, and `referrers` lists them).
+                    content:
+                        application/json:
+                            schema:
+                                anyOf:
+                                    - $ref: "#/components/schemas/refusal"
+                                    - $ref: "#/components/schemas/in-use"
+                "410": { $ref: "#/components/responses/bad-uuid" }
+
+components:
+    securitySchemes:
+        basic:
+            type: http
+            scheme: basic
+            description: A Kerberos principal and password, checked against the KDC.
+        negotiate:
+            type: http
+            scheme: negotiate
+            description: Kerberos GSSAPI (SPNEGO).
+        bearer:
+            type: http
+            scheme: bearer
+            description: >
+                A token from this service's POST /token, or, where the
+                installation supports it, an OpenID Connect JWT carrying
+                fp_principal_uuid.
+
+    parameters:
+        dataset:
+            name: uuid
+            in: path
+            required: true
+            description: The dataset UUID.
+            schema: { $ref: "#/components/schemas/uuid" }
+
+    responses:
+        unauthenticated:
+            description: The request carried no valid credentials.
+        forbidden:
+            description: The caller does not hold the permission the route needs. Plain-text body.
+        not-found:
+            description: >
+                The dataset does not exist or is structurally invalid (for the
+                read routes), or a dataset it refers to cannot be resolved.
+                Plain-text body.
+        bad-uuid:
+            description: >
+                A UUID in the path is not a well-formed UUID. No resource can
+                ever exist at that path, so the answer is 410 rather than 404.
+                Plain-text body.
+        bad-body:
+            description: The body has the wrong shape. Plain-text body.
+        default-dataset:
+            description: >
+                `default_dataset`: the dataset is a device's default dataset,
+                which nobody can change. `device` and `dataset` name both.
+            content:
+                application/json:
+                    schema: { $ref: "#/components/schemas/refusal" }
+
+    schemas:
+        uuid:
+            type: string
+            format: uuid
+            pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+
+        uuid-list:
+            type: array
+            items: { $ref: "#/components/schemas/uuid" }
+
+        date-time:
+            type: string
+            format: date-time
+            example: "2026-11-03T09:00:00.000Z"
+
+        session-date-time:
+            description: >
+                A date-time in exactly this form, with milliseconds and a Z
+                suffix, which must also be a real calendar date.
+            type: string
+            pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+            example: "2026-11-03T09:00:00.000Z"
+
+        refusal:
+            description: A refusal the client can act on. `error` is a stable code.
+            type: object
+            required: [error, message]
+            properties:
+                error:
+                    type: string
+                    examples:
+                        - default_dataset
+                        - use_default_dataset
+                        - structure_retired
+                        - device_required
+                        - placement_required
+                        - uns_unavailable
+                        - invalid_include
+                        - invalid_request
+                        - bad_request
+                        - too_many_devices
+                        - too_many_metrics
+                        - too_large
+                        - unsupported_media_type
+                message: { type: string }
+            additionalProperties: true
+
+        download-error:
+            description: A refused download body. `error` is a sentence saying what to change.
+            type: object
+            required: [error]
+            properties:
+                error: { type: string }
+
+        in-use:
+            type: object
+            required: [error, dataset, message, referrers]
+            properties:
+                error: { const: dataset_in_use }
+                dataset: { $ref: "#/components/schemas/uuid" }
+                message: { type: string }
+                referrers:
+                    type: array
+                    items:
+                        type: object
+                        properties:
+                            dataset: { $ref: "#/components/schemas/uuid" }
+                            structure:
+                                description: The structural app of the referring dataset.
+                                allOf: [{ $ref: "#/components/schemas/uuid" }]
+
+        metadata-entry:
+            description: >
+                One dataset in GET /metadata?include=. It holds `uuid` and the
+                fields asked for. A field with no value is left out.
+            type: object
+            required: [uuid]
+            properties:
+                uuid: { $ref: "#/components/schemas/uuid" }
+                name: { type: string }
+                from: { $ref: "#/components/schemas/date-time" }
+                to: { $ref: "#/components/schemas/date-time" }
+                function: { $ref: "#/components/schemas/uuid-list" }
+                metadata:
+                    type: object
+                    description: Config entries keyed by application UUID.
+                    additionalProperties: true
+                device_deleted: { type: boolean, const: true }
+
+        metadata:
+            type: object
+            required: [uuid, name, parts]
+            properties:
+                uuid: { $ref: "#/components/schemas/uuid" }
+                name:
+                    type: string
+                    description: The dataset's General Information name, or "UNKNOWN" if it has none.
+                from:
+                    description: The start of the window inherited from sessions in the structure. Omitted when unbounded.
+                    allOf: [{ $ref: "#/components/schemas/date-time" }]
+                to:
+                    description: The end of that window. Omitted when unbounded.
+                    allOf: [{ $ref: "#/components/schemas/date-time" }]
+                function:
+                    description: The functional classes the dataset belongs to, including through subclasses.
+                    allOf: [{ $ref: "#/components/schemas/uuid-list" }]
+                metadata:
+                    type: object
+                    description: Config entries keyed by application UUID, for every application in Dataset metadata.
+                    additionalProperties: true
+                parts:
+                    description: Subclasses of the dataset, at any depth, that are datasets the caller may read.
+                    allOf: [{ $ref: "#/components/schemas/uuid-list" }]
+                device_deleted:
+                    type: boolean
+                    const: true
+                    description: Present only on the default dataset of a deleted device.
+
+        device-metric:
+            type: object
+            required: [instance, metric, path]
+            properties:
+                instance:
+                    description: The Instance_UUID of the metric's nearest enclosing object, or the device UUID if it has none.
+                    allOf: [{ $ref: "#/components/schemas/uuid" }]
+                metric:
+                    type: string
+                    description: The path from that object to the metric.
+                path:
+                    type: string
+                    description: The full Sparkplug metric name. It can be sent back as a `{ "path" }` entry or a download selector.
+                type: { type: string, description: The Sparkplug type. }
+                unit: { type: string, description: The Eng_Unit string, if any. }
+                documentation: { type: string }
+
+        contents:
+            type: object
+            required: [uuid, devices]
+            properties:
+                uuid: { $ref: "#/components/schemas/uuid" }
+                from: { $ref: "#/components/schemas/date-time" }
+                to: { $ref: "#/components/schemas/date-time" }
+                devices:
+                    type: array
+                    items:
+                        type: object
+                        required: [uuid, name, store, metrics]
+                        properties:
+                            uuid: { $ref: "#/components/schemas/uuid" }
+                            name:
+                                type: [string, "null"]
+                                description: The device's name, which is its Sparkplug device ID.
+                            store:
+                                type: string
+                                enum: [uns, sparkplug]
+                                description: Which history a download reads the device from.
+                            metrics:
+                                type: array
+                                items: { $ref: "#/components/schemas/device-metric" }
+
+        metric-reference:
+            description: >
+                A metric of a device. The stored form is `{ instance, metric }`.
+                On create and update an entry may instead be `{ path }`, the
+                full Sparkplug metric name, which the service converts.
+            oneOf:
+                -   type: object
+                    required: [instance, metric]
+                    additionalProperties: false
+                    properties:
+                        instance: { $ref: "#/components/schemas/uuid" }
+                        metric:
+                            type: string
+                            pattern: "^[^/]+(/[^/]+)*$"
+                -   type: object
+                    required: [path]
+                    additionalProperties: false
+                    properties:
+                        path:
+                            type: string
+                            pattern: "^[^/]+(/[^/]+)*$"
+
+        device-config:
+            type: object
+            required: [source]
+            properties:
+                source:
+                    description: The device UUID.
+                    allOf: [{ $ref: "#/components/schemas/uuid" }]
+
+        device-metrics-config:
+            type: object
+            required: [source, metrics]
+            properties:
+                source:
+                    description: The device UUID.
+                    allOf: [{ $ref: "#/components/schemas/uuid" }]
+                metrics:
+                    type: array
+                    minItems: 1
+                    maxItems: 500
+                    items: { $ref: "#/components/schemas/metric-reference" }
+
+        union-config:
+            description: Component dataset UUIDs. An empty array is allowed.
+            type: array
+            items: { $ref: "#/components/schemas/uuid" }
+
+        session-config:
+            type: object
+            required: [source, from, to]
+            properties:
+                source:
+                    description: The dataset the session slices.
+                    allOf: [{ $ref: "#/components/schemas/uuid" }]
+                from: { $ref: "#/components/schemas/session-date-time" }
+                to: { $ref: "#/components/schemas/session-date-time" }
+
+        structure-definition:
+            description: >
+                A structural application UUID and the config filed under it.
+                The structures are UNS device
+                (0d4ac57f-76b5-45c9-9c2d-4b0812be08ff), UNS device metrics
+                (bd9550fb-ef75-4523-81d6-25dd32c22925), Union components
+                (1c4ca454-de38-44d9-92fb-aa5218bfa257) and Session limits
+                (8754c000-3778-4ae6-b2b8-bbcd959bb775), and the deprecated
+                Sparkplug source (f5d550c4-2831-11f1-b0b0-83fda3035799) and
+                Sub-device (7f7d40cc-4075-4f06-90cf-aa6261d68f18). A read of a
+                structurally invalid dataset gives the invalid-dataset UUID
+                (696396a0-2831-11f1-9b12-33d63b8c5115) and a null config.
+            type: object
+            required: [structure, config]
+            properties:
+                uuid:
+                    description: Ignored if sent. The dataset is named by the path on PUT, and made by the service on POST.
+                    allOf: [{ $ref: "#/components/schemas/uuid" }]
+                structure: { $ref: "#/components/schemas/uuid" }
+                config:
+                    anyOf:
+                        - $ref: "#/components/schemas/device-config"
+                        - $ref: "#/components/schemas/device-metrics-config"
+                        - $ref: "#/components/schemas/union-config"
+                        - $ref: "#/components/schemas/session-config"
+                        - type: "null"
+
+        download-request:
+            type: object
+            properties:
+                from:
+                    description: Start of the window, inclusive. ISO 8601.
+                    type: string
+                to:
+                    description: End of the window, exclusive. ISO 8601.
+                    type: string
+                metrics:
+                    description: >
+                        Export only these metrics. An entry containing `/` is a
+                        full Sparkplug metric name and matches that metric
+                        only. An entry without `/` matches that metric name at
+                        any path. Entries never carry a datatype suffix.
+                        Duplicates are ignored, and a point is exported if it
+                        matches any entry.
+                    type: array
+                    minItems: 1
+                    maxItems: 100
+                    items:
+                        type: string
+                        minLength: 1
+                        maxLength: 512
+                measurement:
+                    description: Deprecated. A single stored measurement name, suffix included. Use `metrics`.
+                    deprecated: true
+                    type: string
+
+        series-request:
+            type: object
+            required: [from, to]
+            description: Give exactly one of `devices` and `dataset`.
+            properties:
+                devices: { $ref: "#/components/schemas/uuid-list" }
+                dataset: { $ref: "#/components/schemas/uuid" }
+                store:
+                    description: Only with `devices`. Which history to read.
+                    type: string
+                    enum: [sparkplug, uns]
+                    default: sparkplug
+                from: { $ref: "#/components/schemas/date-time" }
+                to: { $ref: "#/components/schemas/date-time" }
+                every:
+                    description: >
+                        Bucket size. Without it the server picks the smallest
+                        step giving at most `points` buckets. Steps up to 6h
+                        align to UTC, and 1d and 1w follow the time zone the
+                        installation sets.
+                    type: string
+                    enum: ["10s", "30s", "1m", "5m", "15m", "30m", "1h", "6h", "1d", "1w"]
+                points:
+                    type: integer
+                    minimum: 1
+                    maximum: 2000
+                    default: 300
+                count:
+                    type: boolean
+                    description: Return per-device point counts. Birth metadata (Schema_UUID and Instance_UUID) does not count.
+                mean:
+                    type: array
+                    items:
+                        type: object
+                        required: [device, metric]
+                        properties:
+                            device: { $ref: "#/components/schemas/uuid" }
+                            metric:
+                                type: string
+                                description: The full Sparkplug metric name.
+                            type:
+                                type: string
+                                enum: [d, i, u, b, s]
+                                description: >
+                                    d double, i integer, u unsigned, b boolean,
+                                    s string. Without it every numeric type is
+                                    read and merged.
+                last:
+                    description: Return each device's newest data time, within the lookback (default 30d).
+                    oneOf:
+                        - type: boolean
+                        -   type: object
+                            properties:
+                                lookback:
+                                    type: string
+                                    pattern: "^[0-9]+[mhdw]$"
+                                    example: 30d
+
+        series-response:
+            type: object
+            required: [from, to, every, asOf, source, devices, metrics, denied]
+            properties:
+                from: { $ref: "#/components/schemas/date-time" }
+                to: { $ref: "#/components/schemas/date-time" }
+                every: { type: string }
+                asOf:
+                    description: The server time the query ran. A bucket ending after it is partial.
+                    allOf: [{ $ref: "#/components/schemas/date-time" }]
+                source:
+                    type: string
+                    enum: [raw, coverage, mixed]
+                    description: Where the counts came from. Means and last times always come from the raw history.
+                pending:
+                    description: Ranges with no counts yet, as [from, to) pairs. Present only when there are some.
+                    type: array
+                    items:
+                        type: array
+                        items: { $ref: "#/components/schemas/date-time" }
+                        minItems: 2
+                        maxItems: 2
+                devices:
+                    type: object
+                    additionalProperties:
+                        type: object
+                        properties:
+                            windows:
+                                description: Dataset requests only. The [from, to) ranges in which the device belongs to the dataset.
+                                type: array
+                                items:
+                                    type: array
+                                    items: { $ref: "#/components/schemas/date-time" }
+                            count:
+                                description: Sparse rows of [bucket start in epoch ms, count].
+                                type: array
+                                items:
+                                    type: array
+                                    items: { type: number }
+                            last:
+                                oneOf:
+                                    - $ref: "#/components/schemas/date-time"
+                                    - type: "null"
+                metrics:
+                    type: array
+                    items:
+                        type: object
+                        properties:
+                            device: { $ref: "#/components/schemas/uuid" }
+                            metric: { type: string }
+                            type: { type: [string, "null"] }
+                            unit: { type: [string, "null"] }
+                            points:
+                                description: Sparse rows of [bucket start in epoch ms, mean, number of points].
+                                type: array
+                                items:
+                                    type: array
+                                    items: { type: number }
+                denied: { $ref: "#/components/schemas/uuid-list" }
+
+        coverage-status:
+            type: object
+            required: [enabled]
+            properties:
+                enabled: { type: boolean }
+                ready: { type: boolean }
+                stale: { type: boolean }
+                error:
+                    type: [string, "null"]
+                    description: A code for the last failure, or null.
+                uns:
+                    description: The UNS history's summary, in the same shape.
+                    type: object
+            additionalProperties: true

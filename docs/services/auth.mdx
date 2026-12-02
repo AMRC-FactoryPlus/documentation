@@ -1,0 +1,238 @@
+---
+title: Auth service
+sidebar_label: Auth
+description: The Factory+ service that stores grants and identities and computes the access control list of each principal.
+---
+
+import useBaseUrl from "@docusaurus/useBaseUrl";
+import OpenAPISpecRenderer from "@site/src/components/OpenAPISpecRenderer";
+import { OpenSourceExample } from "@site/src/components/OpenSourceExample";
+import { WellKnownUUID } from "@site/src/components/WellKnownUUID";
+import { Permission } from "@site/src/components/PermissionUtils";
+
+<CentralCluster hilite="authorisation" />
+
+<OpenSourceExample path="acs-auth" title="ACS Auth service" />
+
+The Auth service holds every Factory+ grant and computes the access control list (ACL) of each principal.
+
+Every Factory+ service decides, for each request, whether the principal making it may do what it asks. If each service kept its own list of who may do what, an administrator would have to change many services to give one person access, and the lists would drift apart. Instead, the Auth service holds all grants in one place and works out, for any principal, the complete list of permissions that principal holds. Services fetch that list and make their own decisions from it.
+
+The Auth service enforces nothing itself. It computes ACLs and serves them, and each consuming service checks the request against the caller's ACL. The model the service implements, with grants, groups, plural targets and the special target UUIDs, is described in [Authorisation](/docs/identity/authorisation). Principals and their identities are described in [Principals](/docs/identity/principals).
+
+## Service identity
+
+Clients find the Auth service through the [Directory](/docs/services/directory) by its service UUID, like any other Factory+ service. The service follows the common rules in the [Service specification](/docs/services/specification). It reports interface version `2.0.0` in its `/ping` response.
+
+<WellKnownUUID type="Service Function" name="Auth" uuid="cab2642a-f7d9-42e5-8845-8f35affe1fd4" description="The service UUID of the Auth service. A client looks this up in the Directory to find the service URL." status="current" />
+
+## Data model
+
+The Auth service stores two kinds of record of its own, grants and identities. It reads everything else it needs from the [Configuration Store](/docs/services/configuration-store). Because of this dependency, an implementation needs a way to start the two services together, as described under [Root principal](#root-principal).
+
+**Grants.** A grant is a record of the form `{uuid, principal, permission, target, plural}`. The Auth service assigns each grant its own UUID when the grant is created. The `principal` field holds a principal or a principal group, the `permission` field holds a permission or a composite permission, and the `target` field holds the object the permission applies to. When `plural` is `false`, the target is the object itself. When `plural` is `true`, the target is a class and every member of that class is a target. A grant with `plural` set to `true` and one with `plural` set to `false` can exist for the same principal, permission and target, and they are separate grants. Grants only allow, and anything a principal has not been granted is denied.
+
+**Identities.** An identity links a principal UUID to a name that the principal authenticates with. Each identity has a kind, and the only kind in use is `kerberos`, whose names are Kerberos principal names such as `alice@EXAMPLE.COM`. A principal has at most one name of each kind, and a name belongs to at most one principal. Sparkplug addresses are not identities in the Auth service. A principal's [Sparkplug address](/docs/identity/principals) is held in the Sparkplug Address app of the Configuration Store.
+
+The service reads these from the Configuration Store:
+
+| Information | Where it comes from in the Configuration Store |
+|---|---|
+| Which UUIDs are principals | Members of the class Principal (`11614546-b6d7-11ef-aebd-8fbb45451d7c`) |
+| Principal groups | Subclasses of Principal, with their members |
+| Which UUIDs are permissions | Members of the class Permission (`8ae784bb-c4b5-4995-9bf6-799b3c7f21ad`) |
+| Composite permissions | Subclasses of Permission, with their members |
+| Members of a plural target | Members of the target class, including members of its subclasses |
+| Ownership of objects | The `owner` field of each object's entry in the Registration app (`cb40bed5-49ad-4443-a7f5-08c75009da8f`) |
+
+Groups are therefore edited in the Configuration Store through class membership, not through the Auth service.
+
+## Computing an ACL
+
+An ACL is a flat list of entries of the form `{permission, target}`, with every group and class already expanded. The Auth service MUST compute the ACL of a principal by these rules. They give the same result on every implementation.
+
+1. If the UUID is not a member of the class Principal, directly or through a subclass, the principal has no ACL. The ACL endpoints then return `404`.
+2. A grant applies to the principal when its `principal` field is the principal's own UUID. It also applies when that field is any subclass of Principal that has the principal as a member. Because principal types such as Human user are subclasses of Principal, a grant to a principal type applies to every principal of that type.
+3. If the grant's permission is a member of the class Permission, it is used as it is. If the permission is a subclass of Permission (a composite permission), the grant gives one entry for each member of that subclass. A grant whose permission is neither gives no entries.
+4. If `plural` is `false`, the target is used as it is. If `plural` is `true`, the grant gives one entry for each member of the target class. A target class with no members gives no entries.
+5. If `plural` is `true` and the target is Mine (`724c0316-4cfd-11f0-b355-0b70840faae8`), the grant gives one entry for each object whose Registration `owner` is the principal. Objects whose owner is Unowned (`091e796a-65c0-4080-adff-c3ce01a65b2e`) are never included.
+6. A target of Self (`5855a1cc-46d8-4b16-84f8-ab3916ecb230`) is replaced by the principal's own UUID.
+7. A target of Wildcard (`00000000-0000-0000-0000-000000000000`) is left as it is. Wildcard is the null UUID. The consuming service decides whether Wildcard matches a given target, because only that service knows whether its permission can apply to every target.
+
+For example, a principal group called ACL editors is a subclass of Principal with Alice as a member. A composite permission called ACL admin has Read ACLs and Manage ACLs as members. The single grant `{principal: ACL editors, permission: ACL admin, target: Wildcard, plural: false}` gives Alice's ACL these two entries: `{permission: Read ACLs, target: Wildcard}` and `{permission: Manage ACLs, target: Wildcard}`.
+
+The ACL changes whenever a grant changes. It also changes when class membership or ownership changes in the Configuration Store. Clients that need to follow these changes SHOULD use [change-notify](#change-notify) rather than polling.
+
+## Checking a request
+
+A service that checks permissions follows this pattern for each request.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant S as Consuming service
+    participant A as Auth service
+    C->>S: Request with Authorization header
+    S->>S: Authenticate the caller
+    S->>A: GET /v2/acl/kerberos/{upn} (or /v2/acl/{uuid})
+    A-->>S: ACL entries the service may read
+    S->>S: Look for {permission, target}, or {permission, Wildcard}
+    S-->>C: Response, or 403
+```
+
+1. The service authenticates the caller as described in [Authentication](/docs/identity/authentication). A Kerberos caller is identified by a Kerberos principal name, and a caller with an OpenID Connect token is identified by the principal UUID in the token.
+2. The service fetches the caller's ACL with `GET /v2/acl/kerberos/{upn}` or `GET /v2/acl/{uuid}`, or keeps it up to date with a change-notify subscription. The service MAY cache the ACL for a short time.
+3. The service looks for an entry with the permission the request needs and the target the request acts on. If the permission allows it, an entry with the Wildcard target also matches.
+
+A service sees ACL entries only for permissions it holds Read ACLs on. Each service therefore needs Read ACLs on its own permissions, usually as one plural grant on the class that holds them.
+
+## Root principal
+
+Because the Configuration Store needs the Auth service to check permissions and the Auth service needs the Configuration Store to compute ACLs, neither can be configured through the other until both are running. To break this loop, an implementation MAY define a root principal that is not limited by its ACL. Because the root principal's extra access does not appear in its ACL, `GET /v2/whoami/acl` reports it with the `root` flag. The implementation defines how the root principal is chosen.
+
+## Permissions
+
+These permissions control the Auth service itself. Their UUIDs are fixed, and every Auth service implementation MUST interpret them as described here.
+
+<Permission type="Permission set" name="Auth permission" uuid="50b727d4-3faa-40dc-b347-01c99a226c58" description="The set of Auth service permissions. It is a subclass of Permission, so a grant of it is a grant of every Auth permission." status="current" />
+
+This UUID is a composite permission whose members are the permissions below. It is a member of the class Service permission set (`b7f0c2f4-ccf5-11ef-be77-777cd4e8cb41`). A plural grant of Read ACLs with this UUID as the target allows reading every ACL entry for an Auth permission.
+
+<Permission name="Read ACLs" uuid="ba566181-0e8a-405b-b16e-3fb89130fbee" description="Read ACL entries for the target permission." status="current" />
+
+The target is the permission whose ACL entries the holder may read, a class of permissions with `plural` set to `true`, or Wildcard for every permission. `GET /v2/acl/...` returns only the entries whose permission is covered. A caller does not need this permission to read their own ACL through `GET /v2/whoami/acl`.
+
+<Permission name="Manage ACLs" uuid="3a41f5ce-fc08-4669-9762-ec9e71061168" description="Create, change, read and delete grants of the target permission." status="current" />
+
+The target is the permission whose grants the holder may manage, or Wildcard for every permission. It controls `/v2/grant` and its sub-paths. It does not limit the principal or target of the grants the holder creates. Changing a grant from one permission to another needs Manage ACLs on both.
+
+<Permission name="Read Kerberos mappings" uuid="e8c9c0f7-0d54-4db2-b8d6-cd80c45f6a5c" description="Read any identity record and any principal's group memberships." status="current" />
+
+This permission controls the identity lookups under `/v2/principal` and `/v2/identity`, and `GET /v2/principal/{uuid}/groups`. The v2 endpoints treat it as a blanket permission, and holding it on any target allows reading every identity. It SHOULD be granted only with the Wildcard target. The deprecated `GET /authz/principal/{uuid}` still checks the target, and on that route the target is the principal being looked up.
+
+<Permission name="Manage Kerberos mappings" uuid="327c4cc8-9c46-4e1e-bb6b-257ace37b0f6" description="Add, change or remove the identities of the target principal." status="current" />
+
+The target is the principal whose identities may be changed, or Wildcard for every principal. It controls `PUT` and `DELETE` on `/v2/principal/{uuid}/{kind}`.
+
+<Permission name="Manage group" uuid="be9b6d47-c845-49b2-b9d5-d87b83f11c3b" description="Read and clear group records left from the version 1 API." status="deprecated" />
+
+Groups are Configuration Store classes. This permission is used only by the deprecated `/authz/group` routes, which need it on the Wildcard target.
+
+<Permission name="Read effective permissions" uuid="35252562-51e5-4dd8-84cd-ba0fafa62669" description="Read the effective permissions of a principal through the version 1 API." status="deprecated" />
+
+No current endpoint checks this permission. Read ACLs and `GET /v2/acl/{principal}` replace it.
+
+## HTTP API
+
+Every request MUST be authenticated with one of the schemes in [Authentication](/docs/identity/authentication). The service SHOULD offer `POST /token` bearer tokens, as other Factory+ services do. All request and response bodies are JSON. The full interface, with every status code, is in the [specification](#specification) at the end of this page.
+
+If a path parameter should be a UUID or a Kerberos principal name but is not, the response is `410 Gone` rather than `404`, because no resource can ever exist at that path. A `403` means the caller lacks the permission the endpoint needs.
+
+### ACLs
+
+| Method and path | Purpose | Permission |
+|---|---|---|
+| `GET /v2/acl/{principal}` | The ACL of a principal UUID | Read ACLs, which filters the entries |
+| `GET /v2/acl/kerberos/{upn}` | The ACL of the principal with this Kerberos identity | Read ACLs, which filters the entries |
+
+Both return an array of `{permission, target}` objects, filtered to the permissions the caller holds Read ACLs on. A caller with no Read ACLs grant at all gets `403`, and a principal that is not a member of the class Principal gets `404`. For a name that belongs to no principal, the Kerberos form returns an empty array, not `404`.
+
+### Grants
+
+| Method and path | Purpose | Success |
+|---|---|---|
+| `GET /v2/grant` | List the UUIDs of the grants the caller can manage | `200` |
+| `POST /v2/grant` | Create a grant | `201` with `{uuid}`, or `200` with `{uuid}` if an identical grant exists |
+| `GET /v2/grant/{uuid}` | Read a grant | `200` |
+| `PUT /v2/grant/{uuid}` | Replace a grant, keeping its UUID | `204` |
+| `DELETE /v2/grant/{uuid}` | Delete a grant | `204` |
+| `POST /v2/grant/find` | Find grants by any of `principal`, `permission`, `target` and `plural` | `200` |
+
+Every grant operation needs Manage ACLs on the permission of the grant concerned. A caller with no Manage ACLs grant at all gets `403` from the list and find endpoints. The `POST` and `PUT` bodies are grant objects without the `uuid` field, and all four fields are required:
+
+```json
+{
+    "principal":  "<principal or principal group UUID>",
+    "permission": "<permission or composite permission UUID>",
+    "target":     "00000000-0000-0000-0000-000000000000",
+    "plural":     false
+}
+```
+
+A body that is not a valid grant gets `422`. Because creating a grant that already exists is not an error, a client can create the grants it needs every time it starts without checking first. `POST /v2/grant/find` matches every field given and ignores fields that are missing or null.
+
+### Principals and identities
+
+| Method and path | Purpose | Permission |
+|---|---|---|
+| `GET /v2/principal` | UUIDs of the principals that have at least one identity | Read Kerberos mappings |
+| `GET /v2/principal/{uuid}` | All identities of a principal, as `{uuid, kerberos}` | Read Kerberos mappings |
+| `GET /v2/principal/{uuid}/groups` | UUIDs of every principal group that contains the principal, including nested groups | Read Kerberos mappings |
+| `GET /v2/principal/{uuid}/{kind}` | One identity name, as a JSON string | Read Kerberos mappings |
+| `PUT /v2/principal/{uuid}/{kind}` | Set one identity name. The body is a JSON string | Manage Kerberos mappings on the principal |
+| `DELETE /v2/principal/{uuid}/{kind}` | Remove one identity | Manage Kerberos mappings on the principal |
+| `GET /v2/identity` | The identity kinds the service supports, `["kerberos"]` | None |
+| `GET /v2/identity/{kind}` | All names of one kind | Read Kerberos mappings |
+| `GET /v2/identity/{kind}/{name}` | The UUID of the principal with this identity, as a JSON string | Read Kerberos mappings |
+
+`GET /v2/principal` lists only the principals that have identities in the Auth service. The full list of principals is the membership of the class Principal in the Configuration Store.
+
+`PUT /v2/principal/{uuid}/{kind}` returns `409` if the principal already has a different name of that kind or if the name already belongs to another principal. Setting the name a principal already has returns `204` and changes nothing. An unknown kind returns `404`.
+
+`GET /v2/principal/{uuid}/groups` returns `410` if the UUID is not a member of the class Principal. With it, an external service can make the same group-based decisions as the Auth service without repeating the group expansion. An identity provider that issues tokens is one such service.
+
+### The caller's own information
+
+| Method and path | Returns |
+|---|---|
+| `GET /v2/whoami` | The caller's principal UUID and identities, as `{uuid, kerberos}` |
+| `GET /v2/whoami/uuid` | The caller's principal UUID, as a JSON string |
+| `GET /v2/whoami/acl` | `{principal, root, acl}` for the caller |
+
+These endpoints need no permission and work for every authentication scheme. `GET /v2/whoami/acl` returns the caller's whole ACL without the Read ACLs filter. A user interface can then show its user only the actions they are allowed to take. If the caller's credentials map to no principal, `principal` is `null` and `acl` is empty. In that case the first two endpoints return `404`.
+
+### Bulk loading
+
+An implementation MAY offer an endpoint that loads many grants and identities at once, for example to set up a new installation. The implementation defines the format of such an endpoint, and it is not part of this interface.
+
+## Change-notify
+
+The Auth service supports [change-notify](/docs/services/notify) version 2 over a WebSocket at `notify/v2` under the service URL. A client opens the WebSocket, authenticates and sends `WATCH` requests for these URLs:
+
+| Notify URL | Same response as |
+|---|---|
+| `v2/principal/` | `GET /v2/principal` |
+| `v2/identity/{kind}/` | `GET /v2/identity/{kind}` |
+| `v2/acl/{principal}` | `GET /v2/acl/{principal}` |
+| `v2/acl/kerberos/{upn}` | `GET /v2/acl/kerberos/{upn}` |
+| `v2/whoami/acl` | `GET /v2/whoami/acl` |
+
+Each update carries the status code and body that the matching `GET` would return at that moment, after the same permission checks. A subscription that would get `403` therefore gets a `403` update. Two details differ from the `GET`. A `v2/acl/kerberos/{upn}` subscription for a name that belongs to no principal gets `404` rather than an empty list. A caller with no Read ACLs grant gets `403` before any `404` for a UUID that is not a principal. A consuming service that watches the ACL of each active caller learns about a revoked grant without waiting for a cache to expire.
+
+## Deprecated version 1 routes
+
+:::warning[Deprecated]
+The routes under `/authz` and `/authn` belong to the version 1 Auth API and are deprecated. New clients MUST use `/v2`.
+:::
+
+An implementation that has to serve older clients MAY keep these routes. The reference implementation handles them as follows:
+
+| Route | Behaviour |
+|---|---|
+| `GET /authz/acl?principal=…&by-uuid=…&permission=…` | Forwards to `GET /v2/acl/{principal}` or `GET /v2/acl/kerberos/{upn}`. The `permission` value must be a UUID but is ignored. |
+| `GET /authz/principal/find?kerberos=…` | Forwards to `GET /v2/identity/kerberos/{name}`, or to `GET /v2/whoami/uuid` without the parameter. |
+| `GET /authz/principal/{uuid}` | Returns `{uuid, kerberos}`. Needs Read Kerberos mappings on the principal, except for the caller's own principal. |
+| `GET /authz/group`, `/authz/group/all`, `/authz/group/{group}`, `DELETE /authz/group/{group}/{member}` | Read and clear version 1 group records left before migration. Need Manage group on the Wildcard. |
+| Any method on `/authn/authenticate` | Returns `{"ok": true}` if the credentials are valid. |
+| `GET` and `POST /authz/principal`, `DELETE /authz/principal/{uuid}`, `GET` and `POST /authz/ace`, `GET /authz/effective`, `GET /authz/effective/{principal}`, `PUT /authz/group/{group}/{member}` | Return `410 Gone`. |
+
+## Specification
+
+The OpenAPI 3.1 file for the Auth service is at [/spec/authorisation.yaml](pathname:///spec/authorisation.yaml).
+
+<OpenAPISpecRenderer url={useBaseUrl('/spec/authorisation.yaml')} text={'the Auth service'} />
+
+:::note[In ACS]
+The ACS Auth service implements this interface on PostgreSQL. It also offers a `POST /load` endpoint for bootstrap dumps and chooses its root principal from its configuration.
+:::
+
