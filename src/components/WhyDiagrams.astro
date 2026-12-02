@@ -62,18 +62,18 @@ import compare from '../data/compare.json';
 
 <div class="fp-cmp" role="table" aria-label={compare.title}>
 <div class="fp-cmp__head" role="row">
-<div class="fp-cmp__title" role="columnheader"><span class="fp-visually-hidden">Area</span><button type="button" class="fp-cmp__toggle" aria-pressed="false" data-cmp-toggle>Show details</button></div>
-<div class="fp-cmp__col" role="columnheader"><i aria-hidden="true">✕</i>Point to point</div>
-<div class="fp-cmp__col fp-cmp__col--acs" role="columnheader"><i aria-hidden="true">✓</i>Factory+ with ACS</div>
+<div class="fp-cmp__title" role="columnheader"><span class="fp-visually-hidden">Area</span><button type="button" class="fp-cmp__toggle" aria-pressed="false" data-cmp-toggle data-show="tech">Show details</button></div>
+<div class="fp-cmp__col" role="columnheader"><i aria-hidden="true">✕</i><span data-show="tech">Point to point</span><span data-show="simple">Without Factory+</span></div>
+<div class="fp-cmp__col fp-cmp__col--acs" role="columnheader"><i aria-hidden="true">✓</i><span data-show="tech">Factory+ with ACS</span><span data-show="simple">With Factory+</span></div>
 </div>
 {compare.groups.map(g => (
 <div class="fp-cmp__group" role="rowgroup">
-<div class="fp-cmp__groupline" role="row"><span class="fp-cmp__group-name" role="rowheader">{g.name}</span><span aria-hidden="true"></span><span class="fp-cmp__fill" aria-hidden="true"></span></div>
+<div class="fp-cmp__groupline" role="row"><span class="fp-cmp__group-name" role="rowheader"><span data-show="tech">{g.name}</span><span data-show="simple">{g.name_plain}</span></span><span aria-hidden="true"></span><span class="fp-cmp__fill" aria-hidden="true"></span></div>
 {g.rows.map(r => (
 <div class="fp-cmp__row" role="row">
-<div class="fp-cmp__label" role="rowheader">{r.label}</div>
-<div class="fp-cmp__cell" role="cell">{r.p2p}</div>
-<div class="fp-cmp__cell fp-cmp__cell--acs" role="cell"><b>{r.acs}</b>{r.acs_detail && <span>{r.acs_detail}</span>}</div>
+<div class="fp-cmp__label" role="rowheader"><span data-show="tech">{r.label}</span><span data-show="simple">{r.plain.label}</span></div>
+<div class="fp-cmp__cell" role="cell"><span data-show="tech">{r.p2p}</span><span data-show="simple">{r.plain.p2p}</span></div>
+<div class="fp-cmp__cell fp-cmp__cell--acs" role="cell"><b data-show="tech">{r.acs}</b>{r.acs_detail && <span class="fp-cmp__detail" data-show="tech">{r.acs_detail}</span>}<b data-show="simple">{r.plain.acs}</b></div>
 </div>
 ))}
 </div>
