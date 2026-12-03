@@ -65,7 +65,6 @@ const editUrl = `https://github.com/AMRC-FactoryPlus/documentation/edit/main/${f
             <article class="fp-doc__article">
                 <p class="fp-doc__group" data-pagefind-ignore>{page.group ?? 'Framework'}</p>
                 <h1 class="fp-doc__title">{entry.data.title}</h1>
-                <p class="fp-doc__lead">{entry.data.description}</p>
                 <div class="fp-doc__meta" data-pagefind-ignore>
                     {updatedText && <span>Updated <time datetime={updated}>{updatedText}</time></span>}
                     <span>{minutes} min read</span>
